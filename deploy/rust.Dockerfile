@@ -4,7 +4,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 # Cache mounts are not part of the image, so binaries are copied out in the same step.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p securelink-api -p securelink-infrastructure --bins \
     && mkdir /out \
@@ -27,7 +27,7 @@ WORKDIR /src
 FROM worker-tools AS worker-build
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=worker-target \
     cargo build --release --locked -p securelink-worker --bins \
     && cp target/release/securelink-worker /securelink-worker \

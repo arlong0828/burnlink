@@ -71,7 +71,7 @@ try {
     if (-not $ready) { throw 'Scanner did not become ready.' }
     # The decoder sandbox needs Linux, so these tests run in the worker's tool image with the
     # same restrictions as the deployed worker, apart from the build directories.
-    docker run --rm --name $workerName --network $network --cap-drop ALL --security-opt no-new-privileges:true --memory 6g --cpus 6 `
+    docker run --rm --name $workerName --network $network --cap-drop ALL --security-opt no-new-privileges:true --memory 6g `
         -v "${PWD}:/src:ro" -v securelink-test-target:/target -v securelink-test-cargo:/usr/local/cargo/registry --tmpfs /tmp:size=1g,mode=1777 `
         -e CARGO_TARGET_DIR=/target `
         -e "TEST_MYSQL_SERVER_URL=mysql://root:${password}@${mysqlName}:3306" -e "TEST_S3_ENDPOINT=http://${storageName}:8333" `
