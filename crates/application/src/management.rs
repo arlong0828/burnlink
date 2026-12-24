@@ -1,5 +1,5 @@
 use crate::{
-    AppError, Application,
+    AppError, Application, LinkView,
     tokens::{KEY_VERSION, Purpose, is_well_formed, new_token},
 };
 use securelink_infrastructure::media;
@@ -14,6 +14,7 @@ pub struct MediaView {
     pub created_at: String,
     pub expires_at: String,
     pub version: u64,
+    pub links: Vec<LinkView>,
 }
 
 const VIEW: &str = "SELECT m.id, m.resource_id, CAST(m.kind AS CHAR) AS kind, \
@@ -84,6 +85,28 @@ impl Application {
         }
     }
 
+    /// The internal ID of the media this session manages. Another media looks nonexistent.
+    pub(crate) async fn managed_id(
+        &self,
+        token: &str,
+        media_id: Option<Uuid>,
+    ) -> Result<u64, AppError> {
+        if !is_well_formed(token) {
+            return Err(AppError::Unauthenticated);
+        }
+        let row = sqlx::query(VIEW)
+            .bind(self.session_hash(token))
+            .fetch_optional(self.pool())
+            .await?
+            .ok_or(AppError::Unauthenticated)?;
+        if media_id.is_some_and(|id| {
+            row.try_get::<Vec<u8>, _>("resource_id").ok().as_deref() != Some(id.as_bytes())
+        }) {
+            return Err(AppError::NotFound);
+        }
+        Ok(row.try_get("id")?)
+    }
+
     async fn managed(&self, token: &str) -> Result<MediaView, AppError> {
         if !is_well_formed(token) {
             return Err(AppError::Unauthenticated);
@@ -102,6 +125,7 @@ impl Application {
             created_at: row.try_get("created_at")?,
             expires_at: row.try_get("expires_at")?,
             version: row.try_get("version")?,
+            links: self.links_of(row.try_get("id")?).await?,
         })
     }
 

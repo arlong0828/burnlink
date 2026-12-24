@@ -19,6 +19,14 @@ pub(crate) enum Purpose {
     Idempotency,
     Request,
     Challenge,
+    PasswordGrant,
+    ViewSession,
+    LinkTag,
+    AdminSession,
+    AdminCsrf,
+    LoginState,
+    LoginNonce,
+    LoginVerifier,
 }
 
 impl Purpose {
@@ -31,6 +39,14 @@ impl Purpose {
             Self::Idempotency => b"securelink/idempotency/v1",
             Self::Request => b"securelink/request/v1",
             Self::Challenge => b"securelink/challenge/v1",
+            Self::PasswordGrant => b"securelink/password-grant/v1",
+            Self::ViewSession => b"securelink/view-session/v1",
+            Self::LinkTag => b"securelink/link-tag/v1",
+            Self::AdminSession => b"securelink/admin-session/v1",
+            Self::AdminCsrf => b"securelink/admin-csrf/v1",
+            Self::LoginState => b"securelink/login-state/v1",
+            Self::LoginNonce => b"securelink/login-nonce/v1",
+            Self::LoginVerifier => b"securelink/login-verifier/v1",
         }
     }
 }
@@ -101,6 +117,11 @@ pub(crate) fn new_token() -> Result<String, getrandom::Error> {
 
 pub(crate) fn is_well_formed(token: &str) -> bool {
     token.len() == 43 && URL_SAFE_NO_PAD.decode(token).is_ok_and(|b| b.len() == 32)
+}
+
+/// 16 random bytes.
+pub(crate) fn is_share_code(code: &str) -> bool {
+    code.len() == 22 && URL_SAFE_NO_PAD.decode(code).is_ok_and(|b| b.len() == 16)
 }
 
 pub(crate) fn equal(left: &[u8], right: &[u8]) -> bool {

@@ -51,7 +51,7 @@ impl From<UploadRejection> for AppError {
     }
 }
 
-fn valid_idempotency_key(key: &str) -> bool {
+pub(crate) fn valid_idempotency_key(key: &str) -> bool {
     (16..=128).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_graphic())
 }
 

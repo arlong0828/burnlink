@@ -78,6 +78,8 @@ services:
       GLOBAL_STORAGE_LIMIT_BYTES: "2000000000"
       ANONYMOUS_DAILY_UPLOAD_LIMIT: "200"
       UPLOAD_INIT_PER_IP_PER_MINUTE: "30"
+      TOKEN_ATTEMPTS_PER_IP_PER_MINUTE: "60"
+      SHARE_REQUESTS_PER_IP_PER_MINUTE: "1000"
     secrets: [api_database_url, redis_url, upload_invite, token_hash_key, ip_hash_key, storage_api_secret]
     depends_on:
       db-grants: { condition: service_completed_successfully }
@@ -87,24 +89,27 @@ services:
     mem_limit: 256m
     pids_limit: 128
 
-  # Joins the scanner network in Phase 3, when it actually processes media.
   worker:
     <<: *hardened
     build: { context: ., dockerfile: deploy/rust.Dockerfile, target: worker }
-    networks: [data, storage]
+    networks: [data, storage, scanner]
     environment:
       DATABASE_URL_FILE: /run/secrets/worker_database_url
       <<: *storage-settings
       S3_ACCESS_KEY_ID: securelink-worker
       S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_worker_secret
+      CLAMAV_ADDRESS: clamav:3310
+      PERSONAL_MODE: "true"
     secrets: [worker_database_url, storage_worker_secret]
-    tmpfs: ["/tmp:size=64m,mode=1777"]
+    # Holds one input, its result and thumbnail; counts towards the memory limit.
+    tmpfs: ["/tmp:size=512m,mode=1777"]
     depends_on:
       db-grants: { condition: service_completed_successfully }
       # Also lets `up --wait` treat the finished one-shot as success.
       storage-init: { condition: service_completed_successfully }
-    cpus: 1
-    mem_limit: 256m
+      clamav: { condition: service_healthy }
+    cpus: 2
+    mem_limit: 2g
     pids_limit: 128
 
   migrate:
@@ -238,7 +243,7 @@ services:
     entrypoint: ["/init-unprivileged"]
     # The second network exists only so freshclam can download signatures.
     networks: [scanner, signature-updates]
-    volumes: ["clamav-data:/var/lib/clamav"]
+    volumes: ["clamav-data:/var/lib/clamav", "./deploy/clamav/clamd.conf:/etc/clamav/clamd.conf:ro"]
     tmpfs: ["/tmp:size=512m,mode=1777", "/var/log/clamav:size=16m,uid=100,gid=101"]
     healthcheck:
       test: ["CMD", "clamdcheck.sh"]

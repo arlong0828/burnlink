@@ -2,7 +2,7 @@
 
 安全型匿名圖片與影片短網址分享平台。名稱可透過 `APP_NAME` 修改。
 
-**目前狀態：可在本機匿名上傳與管理；尚無掃描、分享與觀看功能，未達 Production-ready。詳見 [實作狀態](docs/IMPLEMENTATION_STATUS.md)。**
+**目前狀態：上傳、掃毒、轉檔、分享、觀看與閱後即焚可在本機使用；未達 Production-ready，不得開放公開上傳。詳見 [實作狀態](docs/IMPLEMENTATION_STATUS.md)。**
 
 ## 範圍
 匿名上傳、私人管理憑證、多分享連結、密碼、期限、一次觀看、3/5/10/15 秒閱後即焚、嵌入式與動態浮水印、安全媒體閘道、檢舉及管理員審核。不含廣告、付款、訂閱或社群。
@@ -23,8 +23,18 @@
 | [BURN_AFTER_READ](docs/BURN_AFTER_READ.md) | 原子開啟、Session、串流撤銷 |
 | [TEST_PLAN](docs/TEST_PLAN.md) | 需求追蹤、測試矩陣與效能計畫 |
 | [DEPLOYMENT](docs/DEPLOYMENT.md) | 部署、備份、還原與回滾設計 |
+| [ADMIN](docs/ADMIN.md) | 管理後台設定、角色與限制 |
 | [ROADMAP](docs/ROADMAP.md) | Phase 0–6 任務與驗收 |
 | [DECISIONS](docs/DECISIONS.md) | 決策、替代方案與限制 |
+
+## 個人使用
+開發環境已開啟個人模式（`PERSONAL_MODE`）：憑邀請碼上傳的檔案通過掃毒與重新編碼後即可分享，沒有人工審核。它只適合自己上傳、自己負責內容的情況，不能與公開上傳並存。
+
+1. 依下節啟動環境，開啟 http://localhost:8088 。
+2. 邀請碼在 `deploy/dev/secrets/upload_invite`。
+3. 上傳後保存管理憑證，等狀態變成「可以分享」，再到「管理內容」建立連結。
+
+開發環境只綁定本機，連結在別台裝置打不開。要給別人使用，必須先完成 [DEPLOYMENT](docs/DEPLOYMENT.md) 的正式環境設定。
 
 ## 開發入口
 需要 Rust、Node.js 24、Docker 與 PowerShell 7。
@@ -33,8 +43,10 @@
 pwsh scripts/dev-secrets.ps1                                   # 產生開發用機密（不進 git）
 docker compose -f compose.dev.yaml up -d --build --wait
 pwsh scripts/smoke-stack.ps1                                   # 驗證整組環境
-pwsh scripts/check-foundation.ps1                              # fmt、Clippy、單元測試
-pwsh scripts/test-integration.ps1                              # 真實 MySQL／Redis／S3 測試
+cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --locked
+pwsh scripts/test-integration.ps1                              # 真實 MySQL／Redis／S3／ClamAV／FFmpeg 測試
+cd frontend; npm ci; npm test; npm run test:e2e; cd ..         # 前端與瀏覽器測試（需要 Chrome 與執行中的環境）
+pwsh scripts/drill-restore.ps1                                 # 備份還原演練
 pwsh scripts/check-supply-chain.ps1                            # 依賴與映像弱點、授權、SBOM
 docker compose -f compose.dev.yaml down                        # 停止；加 -v 會刪除開發資料
 ```

@@ -7,11 +7,18 @@ use axum::{
 };
 use std::time::{Duration, Instant};
 
+/// Available to handlers that write audit or security records.
+#[derive(Clone)]
+pub struct RequestId(pub String);
+
 // Correlation identifiers are not authentication credentials.
-pub async fn protect(request: Request<Body>, next: Next) -> Response {
+pub async fn protect(mut request: Request<Body>, next: Next) -> Response {
     let started = Instant::now();
     // Random, because every container runs as PID 1 and counters restart with the process.
     let request_id = uuid::Uuid::new_v4().to_string();
+    request
+        .extensions_mut()
+        .insert(RequestId(request_id.clone()));
     let response = match tokio::time::timeout(Duration::from_secs(15), next.run(request)).await {
         Ok(response) => response,
         Err(_) => ApiError::new(StatusCode::REQUEST_TIMEOUT, "timeout").into_response(),

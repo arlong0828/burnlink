@@ -1,0 +1,62 @@
+import { expect, test } from '@playwright/test'
+import { createLink, owner, picture, visitor } from './helpers.js'
+
+test.describe.configure({ timeout: 90_000 })
+
+test('a burning link shows its content once and ends on time', async ({ page, browser }) => {
+  await owner(page, picture)
+  const path = await createLink(page, '閱後即焚：只能看一次，5 秒後結束', 'open sesame')
+  const viewer = await visitor(browser)
+  const streams: string[] = []
+  viewer.on('request', (request) => { if (request.url().includes('/stream')) streams.push(request.url()) })
+  await viewer.goto(path)
+  await viewer.reload()
+  await expect(viewer.getByRole('button', { name: '開始觀看' })).toBeVisible()
+  // Nothing is loaded before the explicit start.
+  expect(streams).toEqual([])
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  await viewer.getByLabel('觀看密碼').fill('wrong password')
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  await expect(viewer.getByRole('alert')).toContainText('密碼不正確')
+  await viewer.getByLabel('觀看密碼').fill('open sesame')
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  const image = viewer.getByAltText('分享的圖片')
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
+  await expect(viewer.getByTestId('watermark')).toContainText(/V-[0-9A-F]{8}/)
+
+  // Reloading continues the same countdown.
+  await viewer.reload()
+  await expect(viewer.getByTestId('remaining')).toBeVisible()
+  const second = await visitor(browser)
+  await second.goto(path)
+  await expect(second.getByRole('heading', { name: '這個連結無法使用' })).toBeVisible()
+  await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible({ timeout: 6000 })
+  await expect(image).toHaveCount(0)
+  await viewer.reload()
+  await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
+
+  await viewer.getByRole('link', { name: '檢舉這項內容' }).click()
+  await expect(viewer.getByLabel('分享網址')).toHaveValue(new RegExp(`${path}$`))
+})
+
+test('revoking a link interrupts the viewer, and a new link works', async ({ page, browser }) => {
+  await owner(page, picture)
+  const path = await createLink(page, '不限次數')
+  const viewer = await visitor(browser)
+  await viewer.goto(path)
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  await expect(viewer.getByTestId('remaining')).toContainText('分')
+  await page.getByRole('button', { name: '重新整理' }).click()
+  await expect(page.getByTestId('link')).toContainText('已觀看 1 次')
+
+  await page.getByRole('button', { name: '停用', exact: true }).click()
+  await page.getByRole('button', { name: '停用連結' }).click()
+  await expect(page.getByTestId('link')).toContainText('已停用')
+  await viewer.reload()
+  await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
+
+  const next = await createLink(page, '限制次數')
+  await viewer.goto(next)
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  await expect(viewer.getByAltText('分享的圖片')).toBeVisible()
+})

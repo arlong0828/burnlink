@@ -92,7 +92,7 @@ INSERT INTO media_files (resource_id, kind, size, expires_at) VALUES (UNHEX(REPL
 SET @media = LAST_INSERT_ID();
 INSERT INTO anonymous_sessions (token_hash, key_version, expires_at) VALUES (RANDOM_BYTES(32), 1, NOW(6));
 INSERT INTO upload_sessions (resource_id, media_id, anonymous_session_id, expected_bytes, declared_mime, quarantine_key, expires_at, idempotency_hash, request_hash)
-VALUES (UNHEX(REPLACE(UUID(), '-', '')), @media, LAST_INSERT_ID(), 1, 'image/png', 'uploads/smoke', NOW(6), RANDOM_BYTES(32), RANDOM_BYTES(32));
+VALUES (UNHEX(REPLACE(UUID(), '-', '')), @media, LAST_INSERT_ID(), 1, 'image/png', CONCAT('uploads/smoke-', UUID()), NOW(6), RANDOM_BYTES(32), RANDOM_BYTES(32));
 SELECT @media;
 '@
 Assert (Invoke-Sql 'migrate' $setup) 'expired media created'

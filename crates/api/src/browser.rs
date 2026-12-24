@@ -62,6 +62,13 @@ impl FromRequestParts<Arc<AppState>> for ClientAddress {
 /// Rejects cross-site state changes. SameSite cookies are only a second line of defence.
 pub struct SameOrigin;
 
+pub fn same_origin(headers: &HeaderMap, expected: &str) -> bool {
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    // Sec-Fetch-Site is absent in old browsers; when present it must agree.
+    text("origin") == Some(expected)
+        && text("sec-fetch-site").is_none_or(|site| site == "same-origin")
+}
+
 impl FromRequestParts<Arc<AppState>> for SameOrigin {
     type Rejection = ApiError;
 
@@ -69,11 +76,7 @@ impl FromRequestParts<Arc<AppState>> for SameOrigin {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, ApiError> {
-        let text = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
-        let origin_matches = text("origin") == Some(state.public_origin.as_str());
-        // Absent in old browsers; when present it must agree.
-        let site_matches = text("sec-fetch-site").is_none_or(|site| site == "same-origin");
-        if origin_matches && site_matches {
+        if same_origin(&parts.headers, &state.public_origin) {
             Ok(Self)
         } else {
             Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden_origin"))

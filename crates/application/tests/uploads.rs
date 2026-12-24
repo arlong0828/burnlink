@@ -4,6 +4,7 @@
 use futures_util::future::join_all;
 use securelink_application::{
     Anonymous, AppError, Application, InitUpload, Settings, StartedUpload, TokenKey, UploadStatus,
+    ViewingSettings,
 };
 use securelink_common::Secret;
 use securelink_domain::upload::UploadLimits;
@@ -11,12 +12,13 @@ use securelink_infrastructure::{
     Dependencies, MySqlPool,
     jobs::{JobKind, JobQueue},
     media, migrate, mysql_pool,
+    password::PasswordHasher,
     rate_limit::claim_once,
     storage::{ObjectStore, StorageConfig, StorageError},
     turnstile::Turnstile,
 };
 use sqlx::AssertSqlSafe;
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -94,6 +96,20 @@ impl Fixture {
             management_session_seconds: 600,
             upload_init_per_minute: 1_000,
             token_attempts_per_minute: 5,
+            viewing: ViewingSettings {
+                passwords: PasswordHasher::new(64, 1, 1, 1)?,
+                session_seconds: 60,
+                password_grant_seconds: 60,
+                password_attempts_per_minute: 5,
+                requests_per_minute: 1_000,
+                max_streams: 10,
+                max_streams_per_session: 2,
+                range_max_bytes: 1_048_576,
+                chunk_bytes: 65_536,
+                recheck: Duration::from_millis(250),
+                idle_timeout: Duration::from_secs(5),
+            },
+            reports_per_session_per_hour: 5,
         };
         change(&mut settings);
         let mut client = [0; 32];

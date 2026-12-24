@@ -4,14 +4,17 @@ use crate::{
         ANONYMOUS_COOKIE, Actor, Body, ClientAddress, MANAGEMENT_COOKIE, SameOrigin, Visitor,
         cookie, set_cookie,
     },
+    middleware::RequestId,
     response::{ApiError, Data},
+    share::LinkResponse,
 };
 use axum::{
+    Extension,
     extract::{Path, State, rejection::PathRejection},
     http::{HeaderMap, StatusCode, header},
     response::{AppendHeaders, IntoResponse, Response},
 };
-use securelink_application::{AppError, InitUpload, MediaView, UploadStatus};
+use securelink_application::{AppError, InitUpload, MediaView, NewReport, UploadStatus};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use utoipa::ToSchema;
@@ -257,10 +260,11 @@ pub struct MediaResponse {
     expires_at: String,
     /// Send as If-Match when changing the media.
     version: u64,
+    links: Vec<LinkResponse>,
 }
 
-impl From<MediaView> for MediaResponse {
-    fn from(view: MediaView) -> Self {
+impl MediaResponse {
+    fn new(origin: &str, view: MediaView) -> Self {
         Self {
             media_id: view.media_id,
             kind: view.kind,
@@ -269,6 +273,11 @@ impl From<MediaView> for MediaResponse {
             created_at: view.created_at,
             expires_at: view.expires_at,
             version: view.version,
+            links: view
+                .links
+                .into_iter()
+                .map(|link| LinkResponse::new(origin, link))
+                .collect(),
         }
     }
 }
@@ -299,7 +308,10 @@ pub async fn start_management(
     );
     Ok((
         [(header::SET_COOKIE, cookie)],
-        Data(StatusCode::OK, MediaResponse::from(view)),
+        Data(
+            StatusCode::OK,
+            MediaResponse::new(&state.public_origin, view),
+        ),
     )
         .into_response())
 }
@@ -330,7 +342,10 @@ pub async fn get_media(
 ) -> Result<Data<MediaResponse>, ApiError> {
     let token = cookie(&headers, MANAGEMENT_COOKIE).unwrap_or_default();
     let view = state.application.managed_media(token, id(path)?).await?;
-    Ok(Data(StatusCode::OK, view.into()))
+    Ok(Data(
+        StatusCode::OK,
+        MediaResponse::new(&state.public_origin, view),
+    ))
 }
 
 /// Ends all access immediately. Stored objects are removed afterwards.
@@ -355,4 +370,70 @@ pub async fn delete_media(
         .delete_media(token, id(path)?, version)
         .await?;
     Ok(Data(StatusCode::ACCEPTED, UploadStatus::Cancelled.into()))
+}
+
+#[derive(Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportCategory {
+    Illegal,
+    Nonconsensual,
+    ChildSafety,
+    Malware,
+    Copyright,
+    Other,
+}
+
+impl ReportCategory {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Illegal => "illegal",
+            Self::Nonconsensual => "nonconsensual",
+            Self::ChildSafety => "child_safety",
+            Self::Malware => "malware",
+            Self::Copyright => "copyright",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportRequest {
+    category: ReportCategory,
+    #[schema(max_length = 2000)]
+    description: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReceiptResponse {
+    receipt: Uuid,
+}
+
+/// Reports a share link. The answer does not reveal whether the link exists.
+#[utoipa::path(post, path = "/api/v1/share/{code}/report", tag = "share", request_body = ReportRequest,
+    params(("code" = String, Path), ("X-CSRF-Token" = String, Header)),
+    responses((status = 202, body = Envelope<ReceiptResponse>), (status = 401, body = ErrorBody), (status = 403, body = ErrorBody),
+    (status = 422, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn report_share(
+    State(state): AppStateRef,
+    Actor(anonymous): Actor,
+    ClientAddress(address): ClientAddress,
+    Extension(RequestId(request_id)): Extension<RequestId>,
+    Path(code): Path<String>,
+    Body(request): Body<ReportRequest>,
+) -> Result<Data<ReceiptResponse>, ApiError> {
+    let receipt = state
+        .application
+        .submit_report(
+            anonymous,
+            &state.client(address).1,
+            &NewReport {
+                code: &code,
+                category: request.category.as_str(),
+                description: &request.description,
+            },
+            &request_id,
+        )
+        .await?;
+    Ok(Data(StatusCode::ACCEPTED, ReceiptResponse { receipt }))
 }

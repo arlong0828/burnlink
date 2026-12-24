@@ -18,8 +18,10 @@ USER 101
 
 FROM nginx AS edge
 COPY deploy/nginx/edge.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/edge-admin.conf /etc/nginx/conf.d/
 
 FROM nginx AS frontend
 COPY deploy/nginx/frontend.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/frontend-admin.conf /etc/nginx/conf.d/
 COPY --from=build /src/dist /usr/share/nginx/html
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]

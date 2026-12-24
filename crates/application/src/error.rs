@@ -10,6 +10,8 @@ pub enum AppError {
     Forbidden(&'static str),
     NotFound,
     Conflict(&'static str),
+    /// Access existed and has ended for good.
+    Gone(&'static str),
     StaleVersion,
     /// Seconds until a retry can succeed.
     RateLimited(u32),

@@ -8,7 +8,7 @@ GET／HEAD／預覽不能消耗觀看權。POST open 必須有同源檢查、CSR
 
 Session 截止為 min(session TTL、link expiry、media expiry、burn_at)。重新整理、關閉頁面、變更 client clock 都不得重設。更新密碼／保護設定使 authorization_version 增加並撤銷既有 Session；已開始 burn 不可延長或恢復。
 
-Gateway 每次請求查 MySQL；已達期限立即拒絕，即使批次清理尚未更新狀態。活動串流使用 DB 時間推導保守 monotonic deadline，每次送出 chunk 前檢查，並每 250ms 重新檢查撤銷；查詢失敗 fail closed。截止時取消上游讀取與 response body，禁止後續 application chunk。不得聲稱已在 socket、proxy 或客戶端的資料會消失。撤銷偵測目標 500ms，須在指定負載測試證明；超時停止傳輸。
+Gateway 每次請求查 MySQL；已達期限立即拒絕，即使批次清理尚未更新狀態。活動串流使用 DB 時間推導保守 monotonic deadline，每次送出 chunk 前檢查，並由共用檢查器每 100ms 以一次查詢確認所有活動 Session；最近一次成功確認超過 450ms 即中止，因此查詢失敗或過慢都 fail closed。截止時取消上游讀取與 response body，禁止後續 application chunk。不得聲稱已在 socket、proxy 或客戶端的資料會消失。撤銷偵測目標 500ms，須在指定負載測試證明；超時停止傳輸。
 
 每 Session 最多兩條串流，每條 64KiB application buffer；Range 單一範圍最多 1MiB，拒絕多範圍，無 Range 仍須流量與總時限限制。代理關閉 buffering、cache、compression；前端 preload=none 只是輔助。
 

@@ -1,7 +1,7 @@
 //! Durable media jobs in MySQL. Every state change of a claimed job is guarded by
 //! owner and fence, so a worker whose lease was taken over cannot overwrite newer results.
 
-use sqlx::{MySqlPool, Row};
+use sqlx::{MySqlConnection, MySqlPool, Row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
@@ -153,7 +153,36 @@ impl JobQueue {
         require_held(result.rows_affected())
     }
 
+    /// Verifies ownership and keeps it for the rest of the caller's transaction.
+    pub async fn lock(
+        &self,
+        connection: &mut MySqlConnection,
+        job: &ClaimedJob,
+    ) -> Result<(), JobError> {
+        sqlx::query(
+            "SELECT id FROM media_jobs WHERE id = ? AND status = 'running' AND owner = ? \
+             AND fence = ? FOR UPDATE",
+        )
+        .bind(job.id)
+        .bind(&self.owner)
+        .bind(job.fence)
+        .fetch_optional(connection)
+        .await?
+        .map(|_| ())
+        .ok_or(JobError::StaleLease)
+    }
+
     pub async fn complete(&self, job: &ClaimedJob) -> Result<(), JobError> {
+        let mut connection = self.pool.acquire().await?;
+        self.complete_in(&mut connection, job).await
+    }
+
+    /// Finishes the job together with its result.
+    pub async fn complete_in(
+        &self,
+        connection: &mut MySqlConnection,
+        job: &ClaimedJob,
+    ) -> Result<(), JobError> {
         let result = sqlx::query(
             "UPDATE media_jobs SET status = 'done', owner = NULL, lease_until = NULL, \
              error_code = NULL WHERE id = ? AND status = 'running' AND owner = ? AND fence = ?",
@@ -161,7 +190,7 @@ impl JobQueue {
         .bind(job.id)
         .bind(&self.owner)
         .bind(job.fence)
-        .execute(&self.pool)
+        .execute(connection)
         .await?;
         require_held(result.rows_affected())
     }

@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use ipnet::IpNet;
 use response::ApiError;
@@ -16,12 +16,14 @@ use std::{
 };
 use utoipa::OpenApi;
 
+mod admin;
 mod browser;
 mod config;
 mod healthcheck;
 mod middleware;
 mod response;
 mod routes;
+mod share;
 
 const JSON_MAX_BYTES: usize = 16 * 1024;
 
@@ -31,6 +33,8 @@ pub struct AppState {
     public_origin: String,
     trusted_proxies: Vec<IpNet>,
     turnstile_site_key: String,
+    /// Absent unless administration is completely configured.
+    admin: Option<admin::AdminSite>,
 }
 
 impl AppState {
@@ -61,6 +65,29 @@ impl AppState {
         routes::end_management,
         routes::get_media,
         routes::delete_media,
+        share::create_link,
+        share::change_link,
+        share::revoke_link,
+        share::prompt,
+        share::verify,
+        share::open,
+        share::session,
+        share::stream,
+        routes::report_share,
+        admin::start_login,
+        admin::finish_login,
+        admin::logout,
+        admin::session,
+        admin::list_media,
+        admin::preview,
+        admin::review,
+        admin::take_down,
+        admin::list_reports,
+        admin::resolve_report,
+        admin::create_hold,
+        admin::list_holds,
+        admin::release_hold,
+        admin::security_events,
     )
 )]
 struct ApiDoc;
@@ -103,7 +130,19 @@ fn router(state: Arc<AppState>) -> Router {
         .route(
             "/media/{id}",
             get(routes::get_media).delete(routes::delete_media),
-        );
+        )
+        .route("/media/{id}/links", post(share::create_link))
+        .route(
+            "/links/{id}",
+            patch(share::change_link).delete(share::revoke_link),
+        )
+        .route("/share/{code}", get(share::prompt))
+        .route("/share/{code}/verify", post(share::verify))
+        .route("/share/{code}/open", post(share::open))
+        .route("/share/{code}/session", get(share::session))
+        .route("/share/{code}/stream", get(share::stream))
+        .route("/share/{code}/report", post(routes::report_share))
+        .nest("/admin", admin::router(&state));
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -145,5 +184,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(test)]
+mod admin_tests;
+#[cfg(test)]
+mod share_tests;
 #[cfg(test)]
 mod tests;

@@ -13,6 +13,7 @@ use securelink_infrastructure::{
     storage::{ObjectStore, StorageConfig},
     turnstile::Turnstile,
 };
+use std::time::Duration;
 use tower::ServiceExt;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -57,12 +58,15 @@ fn unavailable() -> Result<Router, Box<dyn std::error::Error>> {
                 management_session_seconds: 60,
                 upload_init_per_minute: 1,
                 token_attempts_per_minute: 1,
+                viewing: crate::share_tests::viewing(Duration::from_millis(250))?,
+                reports_per_session_per_hour: 1,
             },
         ),
         client_key: TokenKey::from_secret("TEST", &secret(&"b".repeat(64))?)?,
         public_origin: "https://share.test".into(),
         trusted_proxies: vec!["10.0.0.0/8".parse()?],
         turnstile_site_key: "site".into(),
+        admin: None,
     })))
 }
 
@@ -133,6 +137,13 @@ async fn every_error_uses_the_envelope_with_the_header_request_id() -> TestResul
             "unauthenticated",
         ),
         (Request::get("/api/v1/media/not-a-uuid"), 404, "not_found"),
+        // Administration does not exist unless it is configured.
+        (Request::get("/api/v1/admin/media"), 404, "not_found"),
+        (
+            Request::post("/api/v1/admin/auth/login").header("origin", origin),
+            404,
+            "not_found",
+        ),
     ] {
         let response = send(request, "{}").await?;
         assert_eq!(response.status().as_u16(), status, "{code}");

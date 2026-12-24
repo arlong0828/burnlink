@@ -24,6 +24,7 @@ export interface Media {
   created_at: string
   expires_at: string
   version: number
+  links: ShareLink[]
 }
 export type UploadState =
   | 'awaiting_upload' | 'processing' | 'in_review' | 'ready' | 'rejected' | 'cancelled'
@@ -134,4 +135,76 @@ export function deleteMedia(media: Media): Promise<unknown> {
     unwrap(client.delete(`/media/${media.media_id}`, {
       headers: await headers({ 'If-Match': `"${media.version}"` }),
     })))
+}
+
+export interface ShareLink {
+  link_id: string
+  share_url: string
+  status: 'ready' | 'viewing' | 'burned' | 'expired' | 'revoked'
+  has_password: boolean
+  expires_at: string
+  max_views: number | null
+  view_count: number
+  burn_after_seconds: number | null
+  download_assistance: boolean
+  version: number
+}
+export interface NewLink {
+  password: string | null
+  expires_in_seconds: number | null
+  max_views: number | null
+  burn_after_seconds: number | null
+  download_assistance: boolean
+}
+/** Absent fields stay as they are; null removes a value. */
+export type LinkChange = Partial<NewLink>
+
+export interface View {
+  viewer_alias: string
+  server_now: string
+  expires_at: string
+  burn_at: string | null
+  kind: 'image' | 'video'
+  mime: string
+  width: number
+  height: number
+  download_assistance: boolean
+}
+
+export function createLink(mediaId: string, link: NewLink, idempotencyKey: string): Promise<ShareLink> {
+  return withSession(async () =>
+    unwrap(client.post(`/media/${mediaId}/links`, link, { headers: await headers({ 'Idempotency-Key': idempotencyKey }) })))
+}
+export function changeLink(link: ShareLink, change: LinkChange): Promise<ShareLink> {
+  return withSession(async () =>
+    unwrap(client.patch(`/links/${link.link_id}`, change, { headers: await headers({ 'If-Match': `"${link.version}"` }) })))
+}
+export function revokeLink(link: ShareLink): Promise<unknown> {
+  return withSession(async () => unwrap(client.delete(`/links/${link.link_id}`, { headers: await headers() })))
+}
+
+const share = (code: string) => `/share/${encodeURIComponent(code)}`
+export function checkShare(code: string): Promise<{ available: boolean }> {
+  return unwrap(client.get(share(code)))
+}
+export function verifyShare(code: string, password: string): Promise<unknown> {
+  return withSession(async () =>
+    unwrap(client.post(`${share(code)}/verify`, { password }, { headers: await headers() })))
+}
+export function openShare(code: string, idempotencyKey: string): Promise<View> {
+  return withSession(async () =>
+    unwrap(client.post(`${share(code)}/open`, undefined, { headers: await headers({ 'Idempotency-Key': idempotencyKey }) })))
+}
+export async function viewSession(code: string): Promise<View> {
+  await startSession()
+  return unwrap(client.get(`${share(code)}/session`))
+}
+/** `attempt` only makes the URL differ, so that an element loads again. */
+export function streamUrl(code: string, attempt: number): string {
+  return `/api/v1${share(code)}/stream?attempt=${attempt}`
+}
+
+export function reportShare(code: string, category: string, description: string): Promise<{ receipt: string }> {
+  return withSession(async () =>
+    unwrap(client.post(`/share/${encodeURIComponent(code)}/report`, { category, description }, { headers: await headers() })))
 }

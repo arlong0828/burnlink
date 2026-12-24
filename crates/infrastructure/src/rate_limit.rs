@@ -53,3 +53,17 @@ pub async fn claim_once(
         .await?;
     Ok(reply.is_some())
 }
+
+/// Consumes a marker set by [`claim_once`]. Returns true for exactly one caller.
+pub async fn take(
+    redis: &ConnectionManager,
+    scope: &str,
+    subject: &str,
+) -> Result<bool, redis::RedisError> {
+    let mut connection = redis.clone();
+    let removed: u32 = redis::cmd("DEL")
+        .arg(format!("securelink:once:{scope}:{subject}"))
+        .query_async(&mut connection)
+        .await?;
+    Ok(removed == 1)
+}

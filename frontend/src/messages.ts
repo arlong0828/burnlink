@@ -15,9 +15,18 @@ const errors: Record<string, string> = {
   unauthenticated: '管理憑證無效、已到期，或內容已刪除。',
   not_found: '找不到這項內容。',
   stale_version: '內容狀態剛剛有變動，已重新載入，請再確認一次。',
+  invalid_description: '請填寫說明，最多 2000 字。',
   upload_failed: '檔案傳送中斷，請再試一次。',
   upload_expired: '上傳時間已過，請重新上傳。',
   upload_cancelled: '這次上傳已取消。',
+  password_required: '請輸入觀看密碼。',
+  wrong_password: '密碼不正確。',
+  session_ended: '觀看時間已結束。',
+  link_closed: '這個連結已用完或已結束，不能再修改。',
+  link_already_viewed: '已經有人看過，不能再改成閱後即焚。',
+  too_many_links: '這項內容的連結數量已達上限。',
+  invalid_max_views: '觀看次數必須大於目前已使用的次數。',
+  invalid_password: '密碼需要 8 到 128 個字元。',
 }
 
 export function errorMessage(error: unknown): string {
@@ -34,6 +43,14 @@ export const statusText: Record<string, string> = {
   ready: '可以分享',
   rejected: '未通過檢查，不會公開',
   cancelled: '已取消',
+}
+
+export const linkStatusText: Record<string, string> = {
+  ready: '尚未有人觀看',
+  viewing: '使用中',
+  burned: '已焚毀',
+  expired: '已結束',
+  revoked: '已停用',
 }
 
 export function formatBytes(bytes: number): string {

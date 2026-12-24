@@ -9,10 +9,24 @@ publish = false
 [dependencies]
 securelink-common = { path = "../common" }
 securelink-infrastructure = { path = "../infrastructure" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+ab_glyph = "0.2"
+image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["mysql"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "fs", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+rusty-s3 = "0.10.2"
 
 [lints]
 workspace = true

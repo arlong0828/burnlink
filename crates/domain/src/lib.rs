@@ -1,5 +1,7 @@
 //! Authorization rules independent of transport and persistence.
 
+pub mod links;
+pub mod range;
 pub mod upload;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

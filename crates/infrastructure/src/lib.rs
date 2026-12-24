@@ -1,7 +1,14 @@
+pub mod audit;
 pub mod http;
 pub mod jobs;
+pub mod links;
 pub mod media;
+pub mod moderation;
+pub mod oidc;
+pub mod password;
+pub mod processing;
 pub mod rate_limit;
+pub mod scanner;
 mod shutdown;
 pub mod storage;
 pub mod turnstile;

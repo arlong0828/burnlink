@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import * as api from './api'
+import LinkList from './LinkList.vue'
 import { errorMessage, formatBytes, formatTime, statusText } from './messages'
 
 const credential = ref('')
@@ -37,6 +38,10 @@ const open = () => run(async () => {
 const refresh = () => run(async () => {
   if (media.value) media.value = await api.getMedia(media.value.media_id)
 })
+// Errors were already shown by the action that caused the change.
+async function reload() {
+  if (media.value) media.value = await api.getMedia(media.value.media_id).catch(() => media.value)
+}
 const leave = () => run(async () => {
   await api.closeManagement()
   media.value = undefined
@@ -87,4 +92,5 @@ onBeforeUnmount(() => {
       <button type="button" class="button-quiet text-danger" :disabled="busy" @click="confirming = true">刪除</button>
     </div>
   </section>
+  <LinkList v-if="media" :media="media" :busy="busy" :run="run" @changed="reload" />
 </template>
