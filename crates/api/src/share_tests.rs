@@ -307,7 +307,10 @@ impl Browser {
     async fn new(base: &str) -> Result<Self, Failure> {
         let group = Uuid::new_v4().as_u128();
         let mut browser = Self {
-            client: reqwest::Client::new(),
+            // Streams end by closing their connection, so an idle one must not be used again.
+            client: reqwest::Client::builder()
+                .pool_max_idle_per_host(0)
+                .build()?,
             base: base.into(),
             address: format!("2001:db8:{:x}:{:x}::1", group as u16, (group >> 16) as u16),
             cookies: HashMap::new(),

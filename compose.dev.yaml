@@ -240,7 +240,9 @@ services:
     <<: *hardened
     image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     user: "100:101"
-    entrypoint: ["/init-unprivileged"]
+    # The signatures of the image are usually too old for the worker, so update them first.
+    # Without internet access it starts anyway, and the worker waits for recent ones.
+    entrypoint: ["/bin/sh", "-c", "freshclam --foreground --stdout || true; exec /init-unprivileged"]
     # The second network exists only so freshclam can download signatures.
     networks: [scanner, signature-updates]
     volumes: ["clamav-data:/var/lib/clamav", "./deploy/clamav/clamd.conf:/etc/clamav/clamd.conf:ro"]

@@ -612,6 +612,8 @@ async fn nothing_passes_without_a_working_scanner() -> TestResult {
         ),
     ] {
         let f = Fixture::new(|w| w.scanner = scanner).await?;
+        // The worker asks this before it takes a job.
+        assert!(f.worker.scanner.ready().await.is_err());
         let media = f.upload("image/png", png.clone()).await?;
         for attempt in 1..=3 {
             assert!(f.worker.process_next().await?);
@@ -789,6 +791,7 @@ async fn sandboxed_programs_reach_nothing_but_their_directory() -> TestResult {
 #[ignore = "requires test servers"]
 async fn personal_mode_publishes_only_files_that_passed_every_check() -> TestResult {
     let f = Fixture::new(|worker| worker.settings.personal = true).await?;
+    assert_eq!(f.worker.scanner.ready().await, Ok(()));
     let good = f
         .upload("image/png", encode(gradient(64, 64), ImageFormat::Png)?)
         .await?;

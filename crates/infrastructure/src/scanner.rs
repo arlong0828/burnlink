@@ -12,6 +12,7 @@ use tokio::{
 
 const CHUNK_BYTES: usize = 64 * 1024;
 const REPLY_MAX_BYTES: u64 = 1024;
+const READY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -53,6 +54,14 @@ impl Scanner {
         })
         .await
         .unwrap_or(Err(ScanError::Unavailable))
+    }
+
+    /// Whether a scan could succeed now. Asked before taking a job, so an outage delays
+    /// uploads instead of using up their attempts.
+    pub async fn ready(&self) -> Result<(), ScanError> {
+        tokio::time::timeout(READY_TIMEOUT, self.require_recent_signatures())
+            .await
+            .unwrap_or(Err(ScanError::Unavailable))
     }
 
     async fn require_recent_signatures(&self) -> Result<(), ScanError> {

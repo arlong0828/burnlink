@@ -206,7 +206,20 @@ fn check_heartbeat(path: &Path, max_age: Duration) -> Result<(), Error> {
 
 /// One job at a time: transcoding is the dominant cost. Add workers to process more.
 async fn process(processor: Processor) {
+    let mut scanner_ready = true;
     loop {
+        let state = processor.scanner.ready().await;
+        if state.is_ok() != scanner_ready {
+            scanner_ready = state.is_ok();
+            match state {
+                Ok(()) => tracing::info!(event = "scanner_ready"),
+                Err(reason) => tracing::error!(event = "scanner_not_ready", ?reason),
+            }
+        }
+        if !scanner_ready {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        }
         let pause = match processor.process_next().await {
             Ok(true) => continue,
             Ok(false) => Duration::from_secs(2),
