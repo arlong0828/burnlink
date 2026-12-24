@@ -56,7 +56,14 @@ jobs:
       - run: ./scripts/dev-secrets.ps1
       # Throwaway secrets; containers read them with their own user IDs.
       - run: chmod -R a+rX deploy/dev/secrets
-      - run: docker compose -f compose.dev.yaml up -d --build --wait
+      - name: Build and start the stack
+        run: |
+          docker compose -f compose.dev.yaml --progress plain up -d --build --wait 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/up.log"
+          if ($LASTEXITCODE -ne 0) {
+            $lines = Select-String -Path "$env:RUNNER_TEMP/up.log" -Pattern 'error|failed|unhealthy|denied|limit' | Select-Object -Last 20 | ForEach-Object Line
+            Write-Output "::error::$($lines -join '%0A')"
+            exit 1
+          }
       - name: Show container state
         if: failure()
         run: |

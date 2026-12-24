@@ -59,7 +59,8 @@ try {
     $env:TEST_S3_ENDPOINT = "http://127.0.0.1:$(Get-HostPort $storageName '8333/tcp')"
     $env:TEST_S3_ACCESS_KEY = 'test'
     $env:TEST_S3_SECRET_KEY = $password
-    cargo test --workspace --locked -- --ignored
+    # The worker's tests follow below, inside its tool image.
+    cargo test --workspace --exclude securelink-worker --locked -- --ignored
     if ($LASTEXITCODE -ne 0) { throw 'Integration tests failed.' }
     $ready = $false
     foreach ($attempt in 1..90) {
