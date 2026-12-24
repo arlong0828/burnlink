@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+
+const invite = readFileSync(new URL('../../deploy/dev/secrets/upload_invite', import.meta.url), 'utf8')
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+async function fill(page: Page, size?: number) {
+  await page.goto('/')
+  await page.getByLabel('圖片或影片').setInputFiles({
+    name: 'photo.png', mimeType: 'image/png', buffer: size ? Buffer.alloc(size, 1) : png,
+  })
+  await page.getByLabel('邀請碼').fill(invite)
+  await page.getByLabel('我有權分享').check()
+  // Enabled once Cloudflare's testing widget has answered.
+  await expect(page.getByRole('button', { name: '上傳檔案' })).toBeEnabled({ timeout: 20_000 })
+}
+
+test('uploads, then manages and deletes with the credential', async ({ page }) => {
+  const problems: string[] = []
+  page.on('console', (message) => {
+    // The Cloudflare frame reports about itself; only this site's policy matters here.
+    if (message.type() === 'error' && message.location().url.startsWith('http://localhost')) problems.push(message.text())
+  })
+  await fill(page)
+  await page.getByRole('button', { name: '上傳檔案' }).click()
+  await expect(page.getByRole('heading', { name: '檔案已收到' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('等待安全檢查')).toBeVisible()
+  const credential = (await page.getByTestId('credential').textContent()) ?? ''
+  expect(credential).toMatch(/^[\w-]{43}$/)
+  await expect(page.getByRole('button', { name: '上傳另一個檔案' })).toBeDisabled()
+  await page.getByLabel('我已保存管理憑證').check()
+
+  // The credential stays out of the URL and every readable browser store.
+  const stores = await page.evaluate(() =>
+    JSON.stringify([location.href, document.cookie, { ...localStorage }, { ...sessionStorage }, history.state]))
+  expect(stores).not.toContain(credential)
+  const cookies = await page.context().cookies()
+  expect(cookies.filter((cookie) => cookie.name.startsWith('__Host-sl_')))
+    .toEqual([expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })])
+
+  await page.getByRole('link', { name: '管理內容' }).click()
+  await page.getByLabel('管理憑證').fill('A'.repeat(43))
+  await page.getByRole('button', { name: '開啟' }).click()
+  await expect(page.getByRole('alert')).toContainText('管理憑證無效')
+  await page.getByLabel('管理憑證').fill(credential)
+  await page.getByRole('button', { name: '開啟' }).click()
+  await expect(page.getByText('圖片（70 B）')).toBeVisible()
+  await page.getByRole('button', { name: '刪除' }).click()
+  await page.getByRole('button', { name: '刪除內容' }).click()
+  await expect(page.getByRole('status')).toContainText('已刪除')
+
+  await page.getByLabel('管理憑證').fill(credential)
+  await page.getByRole('button', { name: '開啟' }).click()
+  await expect(page.getByRole('alert')).toContainText('管理憑證無效')
+  // The two refused credentials are the only expected errors.
+  expect(problems.filter((text) => !text.includes('401'))).toEqual([])
+})
+
+test('cancelling an upload returns to a usable form', async ({ page }) => {
+  await fill(page, 15_000_000)
+  const devtools = await page.context().newCDPSession(page)
+  await devtools.send('Network.enable')
+  await devtools.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 1_000_000 })
+  const cancelled = page.waitForResponse((response) => response.request().method() === 'DELETE')
+  await page.getByRole('button', { name: '上傳檔案' }).click()
+  await expect(page.getByRole('progressbar')).toBeVisible()
+  await page.waitForTimeout(1000)
+  await page.getByRole('button', { name: '取消上傳' }).click()
+  expect((await cancelled).status()).toBe(202)
+  await expect(page.getByRole('button', { name: '上傳檔案' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('explains refused files and invites', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('圖片或影片').setInputFiles({ name: 'page.svg', mimeType: 'image/svg+xml', buffer: png })
+  await expect(page.getByRole('alert')).toContainText('不支援這種檔案格式')
+  await fill(page)
+  await page.getByLabel('邀請碼').fill('wrong')
+  await page.getByRole('button', { name: '上傳檔案' }).click()
+  await expect(page.getByRole('alert')).toContainText('邀請碼不正確')
+})

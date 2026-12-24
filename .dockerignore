@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates/**
+!migrations/**
+!frontend/**
+!deploy/nginx/**
+frontend/node_modules
+frontend/dist
+**/.env*

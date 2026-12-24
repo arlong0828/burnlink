@@ -1,0 +1,3 @@
+# sqlx verifies migration checksums, and shell scripts run in Linux containers.
+*.sql text eol=lf
+*.sh text eol=lf

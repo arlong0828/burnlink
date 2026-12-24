@@ -1,0 +1,30 @@
+[package]
+name = "securelink-application"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+securelink-common = { path = "../common" }
+securelink-domain = { path = "../domain" }
+securelink-infrastructure = { path = "../infrastructure" }
+base64 = "0.22"
+getrandom = "0.4"
+hmac = "0.13"
+redis = { version = "1.8.5", default-features = false }
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["mysql"] }
+subtle = "2.6"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

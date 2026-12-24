@@ -1,0 +1,287 @@
+# Development profile. Not a production configuration: secrets are local files and TLS ends nowhere.
+# Usage: pwsh scripts/dev-secrets.ps1; docker compose -f compose.dev.yaml up -d --build --wait
+name: securelink-dev
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: on-failure:5
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-storage-settings: &storage-settings
+  S3_ENDPOINT: http://storage:8333
+  S3_REGION: us-east-1
+  S3_FORCE_PATH_STYLE: "true"
+  S3_QUARANTINE_BUCKET: securelink-quarantine
+  S3_PRIVATE_BUCKET: securelink-private
+
+# Fixed, because the API trusts forwarded client addresses only from this network.
+x-edge-subnet: &edge-subnet 10.213.77.0/24
+
+services:
+  nginx:
+    <<: *hardened
+    build: { context: ., dockerfile: deploy/frontend.Dockerfile, target: edge }
+    ports: ["127.0.0.1:${SECURELINK_HTTP_PORT:-8088}:8080"]
+    networks: [public, edge, direct-upload]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    depends_on:
+      api: { condition: service_healthy }
+      frontend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    cpus: 0.5
+    mem_limit: 64m
+    pids_limit: 64
+
+  frontend:
+    <<: *hardened
+    build: { context: ., dockerfile: deploy/frontend.Dockerfile, target: frontend }
+    networks: [edge]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cpus: 0.5
+    mem_limit: 64m
+    pids_limit: 64
+
+  api:
+    <<: *hardened
+    build: { context: ., dockerfile: deploy/rust.Dockerfile, target: api }
+    # The egress network exists only for Turnstile verification.
+    networks: [edge, data, storage, egress]
+    environment:
+      SECURELINK_BIND_ADDRESS: 0.0.0.0
+      APP_ENV: development
+      PUBLIC_BASE_URL: http://localhost:${SECURELINK_HTTP_PORT:-8088}
+      TRUSTED_PROXY_CIDRS: *edge-subnet
+      # Reachable from this machine only, and an invite is required.
+      UPLOAD_ENABLED: "true"
+      UPLOAD_INVITE_FILE: /run/secrets/upload_invite
+      DATABASE_URL_FILE: /run/secrets/api_database_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      TOKEN_HASH_KEY_FILE: /run/secrets/token_hash_key
+      IP_HASH_KEY_FILE: /run/secrets/ip_hash_key
+      # Cloudflare's public always-pass testing keys. The API refuses them outside development.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
+      TURNSTILE_ALLOWED_HOSTNAMES: localhost
+      TURNSTILE_EXPECTED_ACTION: upload
+      <<: *storage-settings
+      S3_PUBLIC_ENDPOINT: http://localhost:${SECURELINK_HTTP_PORT:-8088}
+      S3_ACCESS_KEY_ID: securelink-api
+      S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_api_secret
+      GLOBAL_STORAGE_LIMIT_BYTES: "2000000000"
+      ANONYMOUS_DAILY_UPLOAD_LIMIT: "200"
+      UPLOAD_INIT_PER_IP_PER_MINUTE: "30"
+    secrets: [api_database_url, redis_url, upload_invite, token_hash_key, ip_hash_key, storage_api_secret]
+    depends_on:
+      db-grants: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      storage-init: { condition: service_completed_successfully }
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 128
+
+  # Joins the scanner network in Phase 3, when it actually processes media.
+  worker:
+    <<: *hardened
+    build: { context: ., dockerfile: deploy/rust.Dockerfile, target: worker }
+    networks: [data, storage]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/worker_database_url
+      <<: *storage-settings
+      S3_ACCESS_KEY_ID: securelink-worker
+      S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_worker_secret
+    secrets: [worker_database_url, storage_worker_secret]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    depends_on:
+      db-grants: { condition: service_completed_successfully }
+      # Also lets `up --wait` treat the finished one-shot as success.
+      storage-init: { condition: service_completed_successfully }
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 128
+
+  migrate:
+    <<: *hardened
+    build: { context: ., dockerfile: deploy/rust.Dockerfile, target: migrate }
+    restart: "no"
+    networks: [data]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/migrate_database_url
+    secrets: [migrate_database_url]
+    depends_on:
+      mysql: { condition: service_healthy }
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+
+  db-grants:
+    <<: *hardened
+    image: &mysql-image mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    user: mysql
+    restart: "no"
+    networks: [data]
+    entrypoint: ["bash", "-ec"]
+    command:
+      - MYSQL_PWD="$$(cat /run/secrets/mysql_migrate_password)" mysql --host=mysql --user=securelink_migrate --ssl-mode=REQUIRED < /grants.sql
+    volumes: ["./deploy/mysql/grants.sql:/grants.sql:ro"]
+    secrets: [mysql_migrate_password]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 64
+
+  mysql:
+    <<: *hardened
+    image: *mysql-image
+    user: mysql
+    command: ["--max-connections=100", "--innodb-buffer-pool-size=256M", "--mysqlx=OFF"]
+    networks: [data]
+    environment:
+      MYSQL_DATABASE: securelink
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets: [mysql_root_password, mysql_migrate_password, mysql_api_password, mysql_worker_password]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql/init-users.sh:/docker-entrypoint-initdb.d/init-users.sh:ro
+    tmpfs: ["/tmp:size=128m,mode=1777", "/var/run/mysqld:size=1m,uid=999,gid=999"]
+    healthcheck:
+      # The bootstrap server does not listen on TCP, so this only passes after initialization.
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 90s
+    cpus: 2
+    mem_limit: 1g
+    pids_limit: 256
+
+  redis:
+    <<: *hardened
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    user: redis
+    # Accelerator only, never a source of truth, hence no persistence. Full memory must fail, not evict.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction", "--aclfile", "/run/secrets/redis_acl"]
+    networks: [data]
+    secrets: [redis_acl, redis_password]
+    tmpfs: ["/data:size=1m,uid=999,gid=1000"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli --user securelink ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    cpus: 0.5
+    mem_limit: 192m
+    pids_limit: 64
+
+  # S3-compatible stand-in for Cloudflare R2. Only the authenticated S3 port leaves loopback;
+  # master, volume and filer have no authentication of their own.
+  storage:
+    <<: *hardened
+    image: &storage-image chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    user: seaweed
+    command:
+      - server
+      - -dir=/data
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
+      - -master.volumeSizeLimitMB=256
+      - -volume.max=20
+      - -filer
+      - -s3
+      - -s3.ip.bind=0.0.0.0
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.autoCreateBucket=false
+      - -s3.config=/run/secrets/storage_identities.json
+    networks: [storage, direct-upload]
+    secrets: [storage_identities.json]
+    volumes: ["storage-data:/data"]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 256
+
+  storage-init:
+    <<: *hardened
+    image: *storage-image
+    user: seaweed
+    restart: "no"
+    entrypoint: ["sh", "/init-buckets.sh"]
+    networks: [storage]
+    secrets: [storage_admin_curl]
+    volumes: ["./deploy/storage/init-buckets.sh:/init-buckets.sh:ro"]
+    depends_on:
+      storage: { condition: service_healthy }
+    cpus: 0.5
+    mem_limit: 64m
+    pids_limit: 32
+
+  clamav:
+    <<: *hardened
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    user: "100:101"
+    entrypoint: ["/init-unprivileged"]
+    # The second network exists only so freshclam can download signatures.
+    networks: [scanner, signature-updates]
+    volumes: ["clamav-data:/var/lib/clamav"]
+    tmpfs: ["/tmp:size=512m,mode=1777", "/var/log/clamav:size=16m,uid=100,gid=101"]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 180s
+    cpus: 1
+    # Signature reloads briefly keep two engines in memory.
+    mem_limit: 3g
+    pids_limit: 128
+
+networks:
+  public: {}
+  signature-updates: {}
+  egress: {}
+  edge: { internal: true, ipam: { config: [{ subnet: *edge-subnet }] } }
+  # Lets the proxy forward presigned uploads without reaching the storage network.
+  direct-upload: { internal: true }
+  data: { internal: true }
+  storage: { internal: true }
+  scanner: { internal: true }
+
+volumes:
+  mysql-data: {}
+  storage-data: {}
+  clamav-data: {}
+
+secrets:
+  mysql_root_password: { file: ./deploy/dev/secrets/mysql_root_password }
+  mysql_migrate_password: { file: ./deploy/dev/secrets/mysql_migrate_password }
+  mysql_api_password: { file: ./deploy/dev/secrets/mysql_api_password }
+  mysql_worker_password: { file: ./deploy/dev/secrets/mysql_worker_password }
+  migrate_database_url: { file: ./deploy/dev/secrets/migrate_database_url }
+  api_database_url: { file: ./deploy/dev/secrets/api_database_url }
+  worker_database_url: { file: ./deploy/dev/secrets/worker_database_url }
+  redis_password: { file: ./deploy/dev/secrets/redis_password }
+  redis_acl: { file: ./deploy/dev/secrets/redis_acl }
+  redis_url: { file: ./deploy/dev/secrets/redis_url }
+  storage_identities.json: { file: ./deploy/dev/secrets/storage_identities.json }
+  storage_admin_curl: { file: ./deploy/dev/secrets/storage_admin_curl }
+  storage_api_secret: { file: ./deploy/dev/secrets/storage_api_secret }
+  storage_worker_secret: { file: ./deploy/dev/secrets/storage_worker_secret }
+  upload_invite: { file: ./deploy/dev/secrets/upload_invite }
+  token_hash_key: { file: ./deploy/dev/secrets/token_hash_key }
+  ip_hash_key: { file: ./deploy/dev/secrets/ip_hash_key }

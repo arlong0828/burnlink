@@ -1,0 +1,28 @@
+[package]
+name = "securelink-api"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+securelink-application = { path = "../application" }
+securelink-common = { path = "../common" }
+securelink-domain = { path = "../domain" }
+securelink-infrastructure = { path = "../infrastructure" }
+axum = "0.8.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+ipnet = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+utoipa = { version = "5.5", features = ["uuid"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true
