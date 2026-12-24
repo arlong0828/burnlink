@@ -28,7 +28,16 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: ./scripts/test-integration.ps1
+      - name: Integration tests
+        # Annotations make the reason readable without opening the log.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try { ./scripts/test-integration.ps1 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/integration.log" }
+          catch {
+            $lines = Select-String -Path "$env:RUNNER_TEMP/integration.log" -Pattern 'FAILED|panicked|Error|error|left:|right:|sandbox' -Context 0, 1
+            Write-Output "::error::$((@("$_") + ($lines | Select-Object -First 25 | Out-String -Width 300)) -join '%0A' -replace "`r?`n", '%0A')"
+            exit 1
+          }
       - run: npm ci --ignore-scripts
         working-directory: frontend
       - run: npm test
@@ -60,6 +69,11 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
+      - name: Show worker log
+        if: failure()
+        run: |
+          $log = docker compose -f compose.dev.yaml logs --no-color --tail 15 worker | Out-String -Width 300
+          Write-Output "::error::$($log -replace "`r?`n", '%0A')"
       - name: Install cargo-deny
         shell: bash
         run: |
