@@ -96,12 +96,7 @@ impl ObjectStore {
     pub async fn head_quarantine(&self, key: &str) -> Result<ObjectInfo, StorageError> {
         let url =
             HeadObject::new(&self.quarantine, Some(&self.credentials), key).sign(INTERNAL_URL_TTL);
-        let response = self
-            .client
-            .head(url)
-            .send()
-            .await
-            .map_err(|_| StorageError::Unavailable)?;
+        let response = self.client.head(url).send().await.map_err(unreachable)?;
         check(response.status())?;
         let text = |name| {
             response
@@ -143,13 +138,10 @@ impl ObjectStore {
             .header(header::CONTENT_LENGTH, 0)
             .send()
             .await
-            .map_err(|_| StorageError::Unavailable)?;
+            .map_err(unreachable)?;
         check(response.status())?;
         // S3 may report a failed copy inside a 200 response.
-        let body = response
-            .text()
-            .await
-            .map_err(|_| StorageError::Unavailable)?;
+        let body = response.text().await.map_err(unreachable)?;
         if body.contains("<Error>") {
             return Err(StorageError::Unavailable);
         }
@@ -174,7 +166,7 @@ impl ObjectStore {
             .timeout(lifetime)
             .send()
             .await
-            .map_err(|_| StorageError::Unavailable)?;
+            .map_err(unreachable)?;
         check(response.status())?;
         let expected = last - first + 1;
         if response.status() != StatusCode::PARTIAL_CONTENT
@@ -193,12 +185,7 @@ impl ObjectStore {
     ) -> Result<Vec<u8>, StorageError> {
         let url =
             GetObject::new(&self.private, Some(&self.credentials), key).sign(INTERNAL_URL_TTL);
-        let response = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|_| StorageError::Unavailable)?;
+        let response = self.client.get(url).send().await.map_err(unreachable)?;
         check(response.status())?;
         // S3 always announces the length, and the HTTP client never reads beyond it.
         if response
@@ -207,11 +194,7 @@ impl ObjectStore {
         {
             return Err(StorageError::Unavailable);
         }
-        response
-            .bytes()
-            .await
-            .map(Into::into)
-            .map_err(|_| StorageError::Unavailable)
+        response.bytes().await.map(Into::into).map_err(unreachable)
     }
 
     /// Streams a sealed object to `path`. It must match `etag` and have exactly `bytes`.
@@ -231,15 +214,11 @@ impl ObjectStore {
             .timeout(TRANSFER_TIMEOUT)
             .send()
             .await
-            .map_err(|_| StorageError::Unavailable)?;
+            .map_err(unreachable)?;
         check(response.status())?;
         let mut file = tokio::fs::File::create_new(path).await.map_err(local)?;
         let mut received = 0;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| StorageError::Unavailable)?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
             received += chunk.len() as u64;
             if received > bytes {
                 return Err(StorageError::Changed);
@@ -278,7 +257,7 @@ impl ObjectStore {
             .body(file)
             .send()
             .await
-            .map_err(|_| StorageError::Unavailable)?;
+            .map_err(unreachable)?;
         check(response.status())
     }
 
@@ -298,7 +277,7 @@ impl ObjectStore {
             .request(Method::DELETE, url)
             .send()
             .await
-            .map_err(|_| StorageError::Unavailable)?;
+            .map_err(unreachable)?;
         match check(response.status()) {
             Ok(()) | Err(StorageError::NotFound) => Ok(()),
             Err(error) => Err(error),
@@ -308,6 +287,16 @@ impl ObjectStore {
 
 fn local(error: std::io::Error) -> StorageError {
     tracing::error!(event = "temporary_file_error", kind = %error.kind());
+    StorageError::Unavailable
+}
+
+/// The error itself is not logged, because it contains the signed URL.
+fn unreachable(error: reqwest::Error) -> StorageError {
+    tracing::error!(
+        event = "storage_unreachable",
+        timeout = error.is_timeout(),
+        connect = error.is_connect()
+    );
     StorageError::Unavailable
 }
 
@@ -330,9 +319,6 @@ pub struct ObjectReader {
 impl ObjectReader {
     /// The next piece of data, or `None` at the end. Safe to cancel and call again.
     pub async fn chunk(&mut self) -> Result<Option<bytes::Bytes>, StorageError> {
-        self.response
-            .chunk()
-            .await
-            .map_err(|_| StorageError::Unavailable)
+        self.response.chunk().await.map_err(unreachable)
     }
 }

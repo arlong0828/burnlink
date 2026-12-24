@@ -502,7 +502,12 @@ async fn burning_ends_at_the_fixed_time_for_every_duration() -> TestResult {
         // Every answer until the end must agree with the clock of the database.
         loop {
             let burned_before = f.burned(&link.code, 0).await?;
-            let status = viewer.stream(&link.code, None).await?.status().as_u16();
+            // A view that ends between its authorization and the first byte closes the
+            // connection without an answer. That counts as refused, so only near the end.
+            let status = viewer
+                .stream(&link.code, None)
+                .await
+                .map_or(0, |response| response.status().as_u16());
             let nearly_burned = f.burned(&link.code, 300).await?;
             if burned_before {
                 assert_eq!(status, 410);
