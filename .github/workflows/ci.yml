@@ -48,6 +48,11 @@ jobs:
       # Throwaway secrets; containers read them with their own user IDs.
       - run: chmod -R a+rX deploy/dev/secrets
       - run: docker compose -f compose.dev.yaml up -d --build --wait
+      - name: Show container state
+        if: failure()
+        run: |
+          docker compose -f compose.dev.yaml ps -a
+          docker compose -f compose.dev.yaml logs --no-color --tail 40
       - run: ./scripts/smoke-stack.ps1
       - run: npm ci --ignore-scripts
         working-directory: frontend
