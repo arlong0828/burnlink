@@ -10,7 +10,7 @@
 | API 格式 | 固定的成功與錯誤格式；拒絕未知欄位、JSON 上限 16 KiB；OpenAPI 與程式不一致時測試失敗 | api 測試 |
 | 匿名准入與上傳 | 匿名 Session、同源、CSRF、邀請碼、Turnstile、限流、配額、簽名直傳、封存、冪等重試 | 整合測試、Playwright |
 | 媒體處理 | ClamAV 掃描、格式與尺寸檢查、沙箱解碼、重新編碼、去除中繼資料、浮水印、縮圖；掃描器失效時不放行；當機或失去 lease 不留殘檔 | 整合測試、Playwright |
-| 分享與觀看 | 多連結、密碼、次數、期限、Range 串流；100 人搶一次性連結只有一人成功；預覽不消耗次數 | 整合測試、Playwright |
+| 分享與觀看 | 上傳完成直接取得分享連結、多連結、密碼、次數、期限、Range 串流；100 人搶一次性連結只有一人成功；預覽不消耗次數 | 整合測試、Playwright |
 | 閱後即焚與撤銷 | 截止時間由資料庫決定，重新整理不延長；50 個同時串流在撤銷後 500ms 內全部由伺服器切斷（實測最慢 196ms） | 整合測試 |
 | 檢舉與後台 | 匿名檢舉、緊急類別立即停止公開、OIDC 登入、角色、審核、下架、法律保全、稽核 | 整合測試（程序內 issuer）；畫面以固定回應在瀏覽器測試 |
 | 個人模式 | 通過所有檢查的檔案直接公開，其餘照樣拒絕 | 整合測試、Playwright |
@@ -25,7 +25,7 @@
 | `cargo test --workspace --locked` | 通過，38 項 |
 | `pwsh scripts/test-integration.ps1` | 通過，44 項 |
 | `cd frontend; npm test; npm run build` | 通過，22 項 |
-| `cd frontend; npm run test:e2e` | 通過，14 項；Chromium 桌面與手機尺寸，影片用 Chrome |
+| `cd frontend; npm run test:e2e` | 通過，16 項；Chromium 桌面與手機尺寸，影片用 Chrome |
 | `pwsh scripts/smoke-stack.ps1`、`check-supply-chain.ps1`、`drill-restore.ps1` | 通過 |
 
 ## 負載量測

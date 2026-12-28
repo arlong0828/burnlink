@@ -24,12 +24,11 @@ test('uploads, then manages and deletes with the credential', async ({ page }) =
   })
   await fill(page)
   await page.getByRole('button', { name: '上傳檔案' }).click()
-  await expect(page.getByRole('heading', { name: '檔案已收到' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: '分享連結' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('等待安全檢查')).toBeVisible()
   const credential = (await page.getByTestId('credential').textContent()) ?? ''
   expect(credential).toMatch(/^[\w-]{43}$/)
-  await expect(page.getByRole('button', { name: '上傳另一個檔案' })).toBeDisabled()
-  await page.getByLabel('我已保存管理憑證').check()
+  await expect(page.getByTestId('share-url')).toHaveText(/\/s\/[\w-]{22}$/)
 
   // The credential stays out of the URL and every readable browser store.
   const stores = await page.evaluate(() =>
@@ -55,6 +54,22 @@ test('uploads, then manages and deletes with the credential', async ({ page }) =
   await expect(page.getByRole('alert')).toContainText('管理憑證無效')
   // The two refused credentials are the only expected errors.
   expect(problems.filter((text) => !text.includes('401'))).toEqual([])
+})
+
+test('a link that could not be created can be requested again', async ({ page }) => {
+  await fill(page)
+  await page.route('**/api/v1/media/*/links', (route) => route.abort(), { times: 1 })
+  await page.getByRole('button', { name: '上傳檔案' }).click()
+  await expect(page.getByRole('alert')).toContainText('連不上伺服器', { timeout: 20_000 })
+  await page.getByRole('button', { name: '重新建立連結' }).click()
+  const url = await page.getByTestId('share-url').textContent()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: '複製連結' }).click()
+  await expect(page.getByRole('button', { name: '已複製' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+  await page.getByRole('button', { name: '上傳另一個檔案' }).click()
+  await expect(page.getByRole('button', { name: '上傳檔案' })).toBeVisible()
+  await expect(page.getByTestId('share-url')).toHaveCount(0)
 })
 
 test('cancelling an upload returns to a usable form', async ({ page }) => {

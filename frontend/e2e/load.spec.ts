@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { compose, createLink, owner } from './helpers.js'
+import { compose, owner } from './helpers.js'
 
 // Measures one machine, so it runs only on request: LOAD_TEST=1 npx playwright test load --project desktop
 test.skip(!process.env.LOAD_TEST, 'set LOAD_TEST=1')
@@ -12,8 +12,8 @@ const percentile = (values: number[], share: number) =>
 test('concurrent viewers stream steadily until the link is disabled', async ({ page, baseURL }) => {
   const buffer = compose(['exec', '-T', 'worker', 'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30,noise=alls=40:allf=t',
     '-t', '20', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '12M', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
-  await owner(page, { name: 'load.mp4', mimeType: 'video/mp4', buffer })
-  const code = (await createLink(page, '不限次數')).split('/').pop()
+  const path = await owner(page, { name: 'load.mp4', mimeType: 'video/mp4', buffer }, '不限次數')
+  const code = path.split('/').pop()
   const api = `${baseURL}/api/v1`
   const opened: number[] = [], first: number[] = [], ended: number[] = []
   let revoked = 0, early = 0, bytes = 0, stalled = 0, drained = 0

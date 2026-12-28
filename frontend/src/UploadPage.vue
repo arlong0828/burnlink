@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import * as api from './api'
 import { accept, checkFile, expiryOptions } from './files'
 import { errorMessage, formatBytes, formatTime, statusText } from './messages'
+import LinkFields from './LinkFields.vue'
 import TurnstileCheck from './TurnstileCheck.vue'
 
 const session = ref<api.Session>()
@@ -17,8 +18,13 @@ const progress = ref(0)
 // Component state only: the credential must never reach storage, the URL or a log.
 const upload = ref<api.StartedUpload>()
 const status = ref<api.UploadState>('awaiting_upload')
-const saved = ref(false)
-const copied = ref(false)
+const copied = ref<'' | 'link' | 'credential'>('')
+const link = ref<api.ShareLink>()
+const linking = ref(false)
+const linkFields = useTemplateRef('linkFields')
+// Kept until the link exists, so that creating it can be repeated.
+let linkSettings: api.NewLink | undefined
+let linkKey = ''
 const turnstile = useTemplateRef('turnstile')
 let abort: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -27,7 +33,8 @@ let idempotencyKey = ''
 
 const expiries = computed(() => expiryOptions(session.value?.max_retention_seconds ?? 0))
 const ready = computed(() => file.value && invite.value && challenge.value && accepted.value)
-const mustSave = computed(() => phase.value === 'done' && status.value !== 'cancelled' && !saved.value)
+const refused = computed(() => status.value === 'rejected' || status.value === 'cancelled')
+const uncopied = computed(() => phase.value === 'done' && !refused.value && !copied.value)
 
 async function start() {
   error.value = ''
@@ -51,7 +58,8 @@ function choose(event: Event) {
 
 async function submit() {
   const [source, limits] = [file.value, session.value]
-  if (!source || !limits || !ready.value) return
+  const settings = linkFields.value?.create()
+  if (!source || !limits || !ready.value || !settings) return
   const checked = checkFile(source, limits)
   if ('error' in checked) return
   error.value = ''
@@ -72,8 +80,11 @@ async function submit() {
     await api.putFile(started, source, abort.signal, (ratio) => { progress.value = ratio })
     status.value = (await api.completeUpload(started.upload_id)).status
     upload.value = started
+    linkSettings = settings
+    linkKey = crypto.randomUUID()
     phase.value = 'done'
     poll()
+    void makeLink()
   } catch (cause) {
     // Aborted uploads are released right away instead of waiting for their expiry.
     if (started) {
@@ -98,25 +109,50 @@ function poll() {
   }, 5000)
 }
 
-async function copy() {
-  if (!upload.value) return
+/** The file is already stored, so a failure here only offers to try again. */
+async function makeLink() {
+  if (!upload.value || !linkSettings || linking.value) return
+  linking.value = true
+  error.value = ''
   try {
-    await navigator.clipboard.writeText(upload.value.management_credential)
-    copied.value = true
+    const media = await api.openManagement(upload.value.management_credential)
+    let created: api.ShareLink
+    try {
+      created = await api.createLink(media.media_id, linkSettings, linkKey)
+    } finally {
+      // Awaited, or a late answer could end a session opened on the management page.
+      await api.closeManagement().catch(() => undefined)
+    }
+    link.value = created
+    linkSettings = undefined
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  } finally {
+    linking.value = false
+  }
+}
+
+async function copy(what: 'link' | 'credential', text: string) {
+  error.value = ''
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = what
   } catch {
-    error.value = '無法自動複製，請手動選取憑證。'
+    error.value = '無法自動複製，請手動選取。'
   }
 }
 
 function warn(event: BeforeUnloadEvent) {
-  if (mustSave.value || phase.value === 'sending') event.preventDefault()
+  if (uncopied.value || phase.value === 'sending') event.preventDefault()
 }
 function again() {
   clearTimeout(timer)
   upload.value = undefined
   file.value = undefined
   challenge.value = ''
-  saved.value = copied.value = false
+  copied.value = ''
+  link.value = linkSettings = undefined
+  error.value = ''
   phase.value = 'form'
 }
 
@@ -133,7 +169,7 @@ onBeforeUnmount(() => {
 
 <template>
   <h1 class="text-3xl leading-tight font-semibold text-balance sm:text-4xl">分享片刻，由你決定存取期限。</h1>
-  <p class="mt-4 text-muted">不需要帳號。上傳後會得到一組管理憑證，只有持有憑證的人能管理內容。</p>
+  <p class="mt-4 text-muted">不需要帳號。上傳後會直接得到分享連結，傳給對方就能觀看。</p>
 
   <p v-if="error" role="alert" class="mt-6 text-danger">{{ error }}</p>
   <button v-if="!session && error" type="button" class="button-quiet mt-3" @click="start">重試</button>
@@ -144,19 +180,26 @@ onBeforeUnmount(() => {
   </section>
 
   <section v-else-if="phase === 'done' && upload" class="panel mt-8" aria-labelledby="done-title">
-    <h2 id="done-title" class="text-xl font-semibold">檔案已收到</h2>
+    <h2 id="done-title" class="text-xl font-semibold">{{ refused ? '無法分享這個檔案' : '分享連結' }}</h2>
     <p class="mt-2" role="status">目前狀態：{{ statusText[status] }}</p>
-    <p class="mt-1 text-muted">保存至 {{ formatTime(upload.media_expires_at) }}。通過安全檢查前不會公開。</p>
-    <template v-if="status !== 'cancelled'">
-      <h3 class="mt-6 font-semibold">管理憑證</h3>
-      <p>只會顯示這一次，遺失無法補發。請存進密碼管理器，不要傳給觀看者。</p>
-      <code data-testid="credential" class="mt-3 block rounded-lg bg-paper p-3 break-all select-all">{{ upload.management_credential }}</code>
-      <button type="button" class="button mt-3" @click="copy">{{ copied ? '已複製' : '複製憑證' }}</button>
-      <label class="mt-4 flex items-center gap-2">
-        <input v-model="saved" type="checkbox" class="size-5 accent-brand" /> 我已保存管理憑證
-      </label>
+    <template v-if="!refused">
+      <p class="mt-1 text-muted">
+        {{ status === 'ready' ? '' : '現在就能複製連結，但通過檢查後對方才打得開。' }}保存至 {{ formatTime(upload.media_expires_at) }}。
+      </p>
+      <template v-if="link">
+        <code data-testid="share-url" class="mt-4 block rounded-lg bg-paper p-3 break-all select-all">{{ link.share_url }}</code>
+        <button type="button" class="button mt-3" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
+      </template>
+      <p v-else-if="linking" class="mt-4">正在建立連結</p>
+      <button v-else type="button" class="button mt-4" @click="makeLink">重新建立連結</button>
+      <div class="mt-8 border-t border-line pt-5">
+        <h3 class="font-semibold">管理憑證</h3>
+        <p class="mt-1 text-sm text-muted">之後想停用連結、提早刪除或查看觀看次數時才需要。只會顯示這一次，遺失無法補發，也不要傳給觀看者。</p>
+        <code data-testid="credential" class="mt-3 block rounded-lg bg-paper p-3 text-sm break-all select-all">{{ upload.management_credential }}</code>
+        <button type="button" class="button-quiet mt-3" @click="copy('credential', upload.management_credential)">{{ copied === 'credential' ? '已複製' : '複製憑證' }}</button>
+      </div>
     </template>
-    <button type="button" class="button-quiet mt-6" :disabled="mustSave" @click="again">上傳另一個檔案</button>
+    <button type="button" class="button-quiet mt-6" :disabled="linking" @click="again">上傳另一個檔案</button>
   </section>
 
   <form v-else-if="session" class="panel mt-8 space-y-6" @submit.prevent="submit">
@@ -174,6 +217,7 @@ onBeforeUnmount(() => {
           <option v-for="option in expiries" :key="option.seconds" :value="option.seconds">{{ option.label }}</option>
         </select>
       </label>
+      <LinkFields ref="linkFields" />
       <label class="block font-medium">
         邀請碼
         <input v-model.trim="invite" type="password" required autocomplete="off" class="field" />

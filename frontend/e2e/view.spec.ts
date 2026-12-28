@@ -4,8 +4,7 @@ import { createLink, owner, picture, visitor } from './helpers.js'
 test.describe.configure({ timeout: 90_000 })
 
 test('a burning link shows its content once and ends on time', async ({ page, browser }) => {
-  await owner(page, picture)
-  const path = await createLink(page, '閱後即焚：只能看一次，5 秒後結束', 'open sesame')
+  const path = await owner(page, picture, '閱後即焚：只能看一次，5 秒後結束', 'open sesame')
   const viewer = await visitor(browser)
   const streams: string[] = []
   viewer.on('request', (request) => { if (request.url().includes('/stream')) streams.push(request.url()) })
@@ -40,8 +39,7 @@ test('a burning link shows its content once and ends on time', async ({ page, br
 })
 
 test('revoking a link interrupts the viewer, and a new link works', async ({ page, browser }) => {
-  await owner(page, picture)
-  const path = await createLink(page, '不限次數')
+  const path = await owner(page, picture, '不限次數')
   const viewer = await visitor(browser)
   await viewer.goto(path)
   await viewer.getByRole('button', { name: '開始觀看' }).click()

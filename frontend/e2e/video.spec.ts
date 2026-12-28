@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { compose, createLink, owner, visitor } from './helpers.js'
+import { compose, owner, visitor } from './helpers.js'
 
 // The bundled Chromium has no H.264 decoder.
 test.use({ channel: 'chrome' })
@@ -9,8 +9,7 @@ test('a video is transcoded, plays, seeks and stops when its link is disabled', 
   const buffer = compose(['exec', '-T', 'worker', 'ffmpeg', '-v', 'error',
     '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine', '-t', '20',
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
-  await owner(page, { name: 'clip.mp4', mimeType: 'video/mp4', buffer })
-  const path = await createLink(page, '不限次數')
+  const path = await owner(page, { name: 'clip.mp4', mimeType: 'video/mp4', buffer }, '不限次數')
   const viewer = await visitor(browser)
   await viewer.goto(path)
   await viewer.getByRole('button', { name: '開始觀看' }).click()
