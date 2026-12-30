@@ -6,6 +6,7 @@ import { bindings, Browser, browser, share, sleep, sql, vault } from './helpers'
 describe('viewing', () => {
   it('gives a single view to exactly one of many simultaneous viewers', async () => {
     const { code } = await share({ max_views: 1 })
+    expect(code).toMatch(/^[1-9A-HJ-NP-Za-km-z]{8}$/)
     const viewers = await Promise.all(Array.from({ length: 100 }, browser))
     const results = await Promise.all(viewers.map(async (viewer) => (await viewer.open(code)).status))
     expect(results.filter((status) => status === 201)).toHaveLength(1)
@@ -16,12 +17,21 @@ describe('viewing', () => {
     const { code, id } = await share({ burn_after_seconds: 3 })
     const viewer = await browser()
     await viewer.call(200, 'GET', `share/${code}`)
-    const view = await (await viewer.open(code)).json<any>()
+    // Loading takes time that must not be taken from the countdown.
+    const opened = (await (await viewer.open(code)).json<any>()).data
+    expect(opened.burn_pending_seconds).toBe(3)
+    expect(Date.parse(opened.burn_at) - Date.parse(opened.server_now)).toBeLessThanOrEqual(60_000)
+    await sleep(1000)
+    const view = { data: await viewer.call(200, 'POST', `share/${code}/start`) }
+    expect(view.data.burn_pending_seconds).toBe(null)
+    expect(Date.parse(view.data.burn_at) - Date.parse(view.data.server_now)).toBeGreaterThan(2900)
     expect(Date.parse(view.data.burn_at) - Date.parse(view.data.server_now)).toBeLessThanOrEqual(3000)
     expect(view.data.expires_at).toBe(view.data.burn_at)
     await sleep(1000)
     expect((await viewer.call(200, 'GET', `share/${code}/session`)).burn_at).toBe(view.data.burn_at)
     expect((await (await viewer.open(code)).json<any>()).data.burn_at).toBe(view.data.burn_at)
+    // A second report cannot extend the view.
+    expect((await viewer.call(200, 'POST', `share/${code}/start`)).burn_at).toBe(view.data.burn_at)
     expect((await viewer.send('GET', `share/${code}/stream`)).status).toBe(200)
     await sleep(2200)
     expect(await viewer.call(410, 'GET', `share/${code}/stream`)).toBe('session_ended')
@@ -32,6 +42,17 @@ describe('viewing', () => {
     expect(await bindings.MEDIA.head(String(media!.object_key))).toBe(null)
     // The viewer still learns that the view has ended.
     expect(await viewer.call(410, 'GET', `share/${code}/session`)).toBe('session_ended')
+  })
+
+  it('burns a link whose content never appeared', async () => {
+    const { code, id } = await share({ burn_after_seconds: 3 })
+    const viewer = await browser()
+    await viewer.open(code)
+    expect(await (await browser()).call(404, 'POST', `share/${code}/start`)).toBe('not_found')
+    await sql('UPDATE links SET burn_at = 1')
+    expect(await viewer.call(410, 'POST', `share/${code}/start`)).toBe('session_ended')
+    await runDurableObjectAlarm(vault())
+    expect((await sql('SELECT status FROM media WHERE id = ?', id))[0]!.status).toBe('deleted')
   })
 
   it('does not spend a view twice when a response was lost', async () => {
@@ -80,5 +101,12 @@ describe('viewing', () => {
     const beyond = await viewer.send('GET', `share/${code}/stream`, undefined, { Range: `bytes=${MP4.length}-` })
     expect(beyond.status).toBe(416)
     expect(beyond.headers.get('Content-Range')).toBe(`bytes */${MP4.length}`)
+  })
+
+  it('still opens links with a long code', async () => {
+    const { link } = await share()
+    const old = 'UyiOQP_QKPlxtJjvmUmMmA'
+    await sql('UPDATE links SET code = ? WHERE id = ?', old, link.link_id)
+    expect((await (await browser()).open(old)).status).toBe(201)
   })
 })

@@ -37,16 +37,16 @@ export function errorMessage(error: unknown): string {
 export const statusText: Record<string, string> = {
   awaiting_upload: '等待上傳',
   pending: '等待上傳',
-  processing: '正在檢查檔案',
+  processing: '檢查中，稍後就能開啟',
   in_review: '人工審查中',
   review: '人工審查中',
   ready: '可以分享',
-  rejected: '未通過檢查，不會公開',
+  rejected: '檔案無法使用',
   cancelled: '已取消',
 }
 
 export const linkStatusText: Record<string, string> = {
-  ready: '尚未有人觀看',
+  ready: '尚未觀看',
   viewing: '使用中',
   burned: '已焚毀',
   expired: '已結束',

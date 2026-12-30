@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { Env } from './env'
 import {
   ApiError, answer, conflict, cookie, ended, forbidden, invalid, notFound, readJson, setCookie, unauthenticated,
@@ -17,6 +17,8 @@ const SESSION_SECONDS = 86_400
 const MANAGEMENT_SECONDS = 1800
 const GRANT_SECONDS = 120
 const VIEW_SECONDS = 300
+/** How long a burning link may take to load before its countdown has to start. */
+const LOAD_SECONDS = 60
 const UPLOAD_SECONDS = 900
 const MAX_LINKS = 50
 const MAX_STREAMS = 100
@@ -34,7 +36,7 @@ const URGENT = ['nonconsensual', 'child_safety']
 
 type Row = Record<string, SqlStorageValue>
 interface Actor { id: string, client: string }
-interface Stream { view: number, stop: () => void }
+interface Stream { view: number, stop: () => void, endAt: (time: number) => void }
 
 // Conditions shared by all queries on `links l JOIN media m`. Each takes the time three times.
 const LINK_IS_LIVE = `l.status IN ('ready', 'viewing') AND l.expires_at > ? AND (l.burn_at IS NULL OR l.burn_at > ?)
@@ -45,7 +47,11 @@ const JOINED = 'views v JOIN links l ON l.id = v.link_id JOIN media m ON m.id = 
 const iso = (time: SqlStorageValue | undefined) => new Date(time as number).toISOString()
 const token = () => randomBytes(32).toString('base64url')
 const isToken = (value: string) => /^[\w-]{43}$/.test(value)
-const isCode = (value: string) => /^[\w-]{22}$/.test(value)
+// Links made before codes became short have 22 characters and stay valid.
+const isCode = (value: string) => /^([\w-]{22}|[\w-]{8})$/.test(value)
+// No characters that look alike. 58^8 codes cannot be searched at the allowed request rate.
+const CODE_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const shareCode = () => Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 const isTestingSecret = (secret: string) => /^\dx0{15}/.test(secret)
 
 /**
@@ -98,6 +104,7 @@ export class Vault extends DurableObject<Env> {
       case 'GET share/*': return this.prompt(request, id)
       case 'POST share/*/verify': return this.verify(request, id)
       case 'POST share/*/open': return this.open(request, id)
+      case 'POST share/*/start': return this.startCountdown(request, id)
       case 'GET share/*/session': return this.viewSession(request, id)
       case 'GET share/*/stream': return this.stream(request, id)
       case 'POST share/*/report': return this.report(request, id, requestId)
@@ -455,7 +462,7 @@ export class Vault extends DurableObject<Env> {
     const link = this.one(
       `INSERT INTO links (id, media_id, code, password_hash, expires_at, burn_after, max_views, download, idempotency_hash, request)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-      crypto.randomUUID(), mediaId, randomBytes(16).toString('base64url'), password === null ? null : this.passwordHash(password),
+      crypto.randomUUID(), mediaId, shareCode(), password === null ? null : this.passwordHash(password),
       this.linkExpiry(media, seconds), burn, maxViews, input.download_assistance ? 1 : 0, idempotency, content)!
     return { status: 201, data: this.linkView(request, link) }
   }
@@ -582,25 +589,47 @@ export class Vault extends DurableObject<Env> {
       this.hash('grant', cookie(request, this.linkCookie('grant', code))), link.id!, actor.id, link.version!, now)) {
       throw forbidden('password_required')
     }
-    const burnAt = link.burn_after === null ? null : now + Number(link.burn_after) * SECOND
+    // The countdown starts once the content is visible. Until then the time for loading is limited.
+    const burnAt = link.burn_after === null ? null : now + LOAD_SECONDS * SECOND
     const expiresAt = Math.min(now + VIEW_SECONDS * SECOND, Number(link.expires_at), Number(link.media_expires_at), burnAt ?? Infinity)
     this.sql.exec("UPDATE links SET view_count = view_count + 1, status = 'viewing', burn_at = ? WHERE id = ?", burnAt, link.id!)
-    this.sql.exec(`INSERT INTO views (link_id, session, token_hash, version, expires_at, idempotency_hash, alias)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, link.id!, actor.id, this.hash('view', value), link.version!, expiresAt, idempotency,
-    `V-${randomBytes(4).toString('hex').toUpperCase()}`)
+    const { id } = this.one(`INSERT INTO views (link_id, session, token_hash, version, expires_at, idempotency_hash, alias)
+      VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, link.id!, actor.id, this.hash('view', value), link.version!, expiresAt, idempotency,
+    `V-${randomBytes(4).toString('hex').toUpperCase()}`)!
+    if (burnAt !== null) this.sql.exec('INSERT INTO loading VALUES (?)', id!)
     return { status: 201, data: this.viewState(this.latestView(actor, code)!), cookies }
+  }
+
+  /** The page reports that the content is visible. Only the first report counts and it can only shorten the view. */
+  private startCountdown(request: Request, code: string): Reply {
+    const actor = this.actor(request)
+    const view = this.latestView(actor, code)
+    if (!view) throw notFound()
+    if (!view.live) throw ended()
+    if (view.loading) {
+      const burnAt = Math.min(Date.now() + Number(view.burn_after) * SECOND, Number(view.media_expires_at), Number(view.link_expires_at))
+      this.sql.exec('DELETE FROM loading WHERE view_id = ?', view.id!)
+      this.sql.exec('UPDATE links SET burn_at = ? WHERE id = ?', burnAt, view.link_id!)
+      this.sql.exec('UPDATE views SET expires_at = ? WHERE id = ?', burnAt, view.id!)
+      for (const stream of this.streams) if (stream.view === view.id) stream.endAt(burnAt)
+    }
+    return { status: 200, data: this.viewState(this.latestView(actor, code)!) }
   }
 
   private latestView(actor: Actor, code: string): Row | undefined {
     const now = Date.now()
     return this.one(`SELECT v.id, v.alias, v.expires_at, l.burn_at, l.download, m.kind, m.mime, m.width, m.height,
+      l.id AS link_id, l.burn_after, l.expires_at AS link_expires_at, m.expires_at AS media_expires_at,
+      EXISTS (SELECT 1 FROM loading WHERE view_id = v.id) AS loading,
       (v.version = l.version AND v.expires_at > ? AND ${LINK_IS_LIVE}) AS live
       FROM ${JOINED} WHERE l.code = ? AND v.session = ? ORDER BY v.id DESC LIMIT 1`, now, now, now, now, code, actor.id)
   }
   private viewState(view: Row) {
     return {
       viewer_alias: view.alias, server_now: iso(Date.now()), expires_at: iso(view.expires_at),
-      burn_at: view.burn_at === null ? null : iso(view.burn_at), kind: view.kind, mime: view.mime,
+      burn_at: view.burn_at === null ? null : iso(view.burn_at),
+      // Set until the countdown starts; the deadlines above then only limit the loading.
+      burn_pending_seconds: view.loading ? view.burn_after : null, kind: view.kind, mime: view.mime,
       // Unknown for videos, because they are not decoded.
       width: view.width, height: view.height, download_assistance: view.download === 1,
     }
@@ -648,8 +677,12 @@ export class Vault extends DurableObject<Env> {
       writer.abort(new Error('Access ended')).catch(() => undefined)
       reader?.cancel().catch(() => undefined)
     }
-    const stream: Stream = { view: Number(view.id), stop }
-    const timer = setTimeout(stop, Number(view.expires_at) - now)
+    let timer = setTimeout(stop, Number(view.expires_at) - now)
+    const endAt = (time: number) => {
+      clearTimeout(timer)
+      timer = setTimeout(stop, time - Date.now())
+    }
+    const stream: Stream = { view: Number(view.id), stop, endAt }
     this.streams.add(stream)
 
     let object: R2ObjectBody | null
@@ -819,6 +852,7 @@ export class Vault extends DurableObject<Env> {
   private purge(): void {
     const now = Date.now()
     for (const table of ['sessions', 'grants']) this.sql.exec(`DELETE FROM ${table} WHERE expires_at <= ?`, now)
+    this.sql.exec('DELETE FROM loading WHERE NOT EXISTS (SELECT 1 FROM views WHERE id = view_id AND expires_at > ?)', now)
     this.sql.exec('DELETE FROM limits WHERE resets_at <= ?', now)
     this.sql.exec('DELETE FROM reports WHERE created_at <= ?', now - REPORT_RETENTION)
     // Kept for a day, so that a viewer still learns that the view has ended.

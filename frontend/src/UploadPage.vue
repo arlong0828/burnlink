@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import * as api from './api'
 import { accept, checkFile, expiryOptions } from './files'
-import { errorMessage, formatBytes, formatTime, statusText } from './messages'
+import { errorMessage, formatBytes, statusText } from './messages'
 import LinkFields from './LinkFields.vue'
 import TurnstileCheck from './TurnstileCheck.vue'
 
@@ -168,74 +168,70 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <h1 class="text-3xl leading-tight font-semibold text-balance sm:text-4xl">分享片刻，由你決定存取期限。</h1>
-  <p class="mt-4 text-muted">不需要帳號。上傳後會直接得到分享連結，傳給對方就能觀看。</p>
+  <h1 class="sr-only">上傳檔案</h1>
+  <p v-if="error" role="alert" class="mb-6 text-danger">{{ error }}</p>
+  <button v-if="!session && error" type="button" class="button-quiet self-start" @click="start">重試</button>
 
-  <p v-if="error" role="alert" class="mt-6 text-danger">{{ error }}</p>
-  <button v-if="!session && error" type="button" class="button-quiet mt-3" @click="start">重試</button>
+  <p v-if="session && !session.upload_enabled" role="status">目前無法上傳</p>
 
-  <section v-if="session && !session.upload_enabled" class="panel mt-8" role="status">
-    <h2 class="text-xl font-semibold">上傳尚未開放</h2>
-    <p class="mt-2">已上傳的內容仍可用管理憑證查看與刪除。</p>
-  </section>
-
-  <section v-else-if="phase === 'done' && upload" class="panel mt-8" aria-labelledby="done-title">
-    <h2 id="done-title" class="text-xl font-semibold">{{ refused ? '無法分享這個檔案' : '分享連結' }}</h2>
-    <p class="mt-2" role="status">目前狀態：{{ statusText[status] }}</p>
+  <section v-else-if="phase === 'done' && upload" aria-label="上傳結果">
+    <p role="status" class="text-muted">{{ statusText[status] }}</p>
     <template v-if="!refused">
-      <p class="mt-1 text-muted">
-        {{ status === 'ready' ? '' : '現在就能複製連結，但通過檢查後對方才打得開。' }}保存至 {{ formatTime(upload.media_expires_at) }}。
-      </p>
       <template v-if="link">
-        <code data-testid="share-url" class="mt-4 block rounded-lg bg-paper p-3 break-all select-all">{{ link.share_url }}</code>
-        <button type="button" class="button mt-3" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
+        <code data-testid="share-url" class="mt-3 block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url }}</code>
+        <button type="button" class="button mt-6 w-full" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
       </template>
-      <p v-else-if="linking" class="mt-4">正在建立連結</p>
-      <button v-else type="button" class="button mt-4" @click="makeLink">重新建立連結</button>
-      <div class="mt-8 border-t border-line pt-5">
-        <h3 class="font-semibold">管理憑證</h3>
-        <p class="mt-1 text-sm text-muted">之後想停用連結、提早刪除或查看觀看次數時才需要。只會顯示這一次，遺失無法補發，也不要傳給觀看者。</p>
-        <code data-testid="credential" class="mt-3 block rounded-lg bg-paper p-3 text-sm break-all select-all">{{ upload.management_credential }}</code>
-        <button type="button" class="button-quiet mt-3" @click="copy('credential', upload.management_credential)">{{ copied === 'credential' ? '已複製' : '複製憑證' }}</button>
+      <p v-else-if="linking" class="mt-3">正在建立連結</p>
+      <button v-else type="button" class="button mt-6 w-full" @click="makeLink">重新建立連結</button>
+      <div class="mt-12 border-t border-line pt-5 text-sm">
+        <div class="flex items-center justify-between gap-4">
+          <h2>管理憑證<span class="text-muted">（只顯示這一次）</span></h2>
+          <button type="button" class="button-quiet" @click="copy('credential', upload.management_credential)">{{ copied === 'credential' ? '已複製' : '複製憑證' }}</button>
+        </div>
+        <code data-testid="credential" class="block font-sans break-all text-muted select-all">{{ upload.management_credential }}</code>
       </div>
     </template>
-    <button type="button" class="button-quiet mt-6" :disabled="linking" @click="again">上傳另一個檔案</button>
+    <button type="button" class="button-quiet mt-8" :disabled="linking" @click="again">再傳一個</button>
   </section>
 
-  <form v-else-if="session" class="panel mt-8 space-y-6" @submit.prevent="submit">
-    <fieldset :disabled="phase === 'sending'" class="space-y-6">
-      <label class="block font-medium">
-        圖片或影片
-        <input type="file" :accept="accept" required class="field file:mr-4 file:rounded-md file:border-0 file:bg-paper file:px-3 file:py-1" @change="choose" />
-        <span class="mt-1 block text-sm font-normal text-muted">
-          圖片 JPEG、PNG、WebP，上限 {{ formatBytes(session.image_max_bytes) }}；影片 MP4、MOV、WebM，上限 {{ formatBytes(session.video_max_bytes) }}
-        </span>
+  <form v-else-if="session" @submit.prevent="submit">
+    <fieldset :disabled="phase === 'sending'" class="min-w-0">
+      <!-- The input covers the whole area, so files can also be dropped on it. -->
+      <div class="relative grid h-52 place-content-center bg-soft px-6 text-center hover:bg-line has-focus-visible:outline-2 has-focus-visible:outline-offset-2">
+        <input type="file" :accept="accept" required aria-label="圖片或影片" class="absolute inset-0 cursor-pointer opacity-0" @change="choose" />
+        <p class="line-clamp-2 text-xl font-semibold break-all">{{ file?.name ?? '選擇圖片或影片' }}</p>
+        <p class="mt-1 text-sm text-muted">
+          {{ file ? formatBytes(file.size) : `圖片 ${formatBytes(session.image_max_bytes)}，影片 ${formatBytes(session.video_max_bytes)} 以內` }}
+        </p>
+      </div>
+      <div class="mt-4">
+        <label class="row">
+          <span>保存</span>
+          <select v-model="expiry">
+            <option v-for="option in expiries" :key="option.seconds" :value="option.seconds">{{ option.label }}</option>
+          </select>
+        </label>
+        <LinkFields ref="linkFields" />
+        <label class="row">
+          <span>邀請碼</span>
+          <input v-model.trim="invite" type="password" required autocomplete="off" />
+        </label>
+      </div>
+      <label class="mt-6 flex items-center gap-3">
+        <input v-model="accepted" type="checkbox" required class="size-5 shrink-0 accent-ink" />
+        <span>我有權分享這個檔案</span>
       </label>
-      <label class="block font-medium">
-        保存期限
-        <select v-model="expiry" class="field">
-          <option v-for="option in expiries" :key="option.seconds" :value="option.seconds">{{ option.label }}</option>
-        </select>
-      </label>
-      <LinkFields ref="linkFields" />
-      <label class="block font-medium">
-        邀請碼
-        <input v-model.trim="invite" type="password" required autocomplete="off" class="field" />
-        <span class="mt-1 block text-sm font-normal text-muted">目前為封閉測試，需要邀請碼才能上傳。</span>
-      </label>
-      <label class="flex items-start gap-2">
-        <input v-model="accepted" type="checkbox" required class="mt-1 size-5 shrink-0 accent-brand" />
-        <span>我有權分享這個檔案，內容不違法，也沒有未經同意的私密影像。平台會保留必要的安全紀錄。</span>
-      </label>
-      <TurnstileCheck ref="turnstile" v-model="challenge" :site-key="session.turnstile_site_key" />
+      <TurnstileCheck ref="turnstile" v-model="challenge" :site-key="session.turnstile_site_key" class="mt-6" />
     </fieldset>
-    <div v-if="phase === 'sending'">
-      <progress class="h-2 w-full accent-brand" :value="progress" max="1" aria-label="上傳進度"></progress>
-      <p class="mt-1">{{ progress < 1 ? `傳送中 ${Math.floor(progress * 100)}%` : '正在確認檔案' }}</p>
-      <button type="button" class="button-quiet mt-3" @click="abort?.abort()">取消上傳</button>
+    <div v-if="phase === 'sending'" class="mt-6">
+      <div class="fuse" role="progressbar" aria-label="上傳進度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.floor(progress * 100)">
+        <div :style="{ transform: `scaleX(${progress})` }"></div>
+      </div>
+      <div class="mt-2 flex items-center justify-between">
+        <p>{{ progress < 1 ? `${Math.floor(progress * 100)}%` : '即將完成' }}</p>
+        <button type="button" class="button-quiet" @click="abort?.abort()">取消上傳</button>
+      </div>
     </div>
-    <button v-else type="submit" class="button w-full sm:w-auto" :disabled="!ready">上傳檔案</button>
+    <button v-else type="submit" class="button mt-6 w-full" :disabled="!ready">上傳</button>
   </form>
-
-  <p class="mt-8 text-sm text-muted">閱後即焚只能停止之後的存取，無法收回觀看者已保存的內容。依法須保全的資料會隔離保存。</p>
 </template>

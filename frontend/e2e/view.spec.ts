@@ -4,7 +4,7 @@ import { createLink, owner, picture, visitor } from './helpers.js'
 test.describe.configure({ timeout: 90_000 })
 
 test('a burning link shows its content once and ends on time', async ({ page, browser }) => {
-  const path = await owner(page, picture, '閱後即焚：只能看一次，5 秒後結束', 'open sesame')
+  const path = await owner(page, picture, '看一次，5 秒後焚毀', 'open sesame')
   const viewer = await visitor(browser)
   const streams: string[] = []
   viewer.on('request', (request) => { if (request.url().includes('/stream')) streams.push(request.url()) })
@@ -28,14 +28,35 @@ test('a burning link shows its content once and ends on time', async ({ page, br
   await expect(viewer.getByTestId('remaining')).toBeVisible()
   const second = await visitor(browser)
   await second.goto(path)
-  await expect(second.getByRole('heading', { name: '這個連結無法使用' })).toBeVisible()
+  await expect(second.getByRole('heading', { name: '連結無法使用' })).toBeVisible()
   await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible({ timeout: 6000 })
   await expect(image).toHaveCount(0)
   await viewer.reload()
   await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
 
-  await viewer.getByRole('link', { name: '檢舉這項內容' }).click()
+  await viewer.getByRole('link', { name: '檢舉' }).click()
   await expect(viewer.getByLabel('分享網址')).toHaveValue(new RegExp(`${path}$`))
+})
+
+test('the countdown waits until the content is visible', async ({ page, browser }) => {
+  test.skip(!process.env.E2E_WORKER, 'only the Cloudflare version waits')
+  const path = await owner(page, picture, '看一次，3 秒後焚毀')
+  const viewer = await visitor(browser)
+  // Slower than the whole countdown.
+  await viewer.route('**/stream*', async (route) => {
+    await new Promise((done) => setTimeout(done, 4000))
+    await route.continue()
+  })
+  await viewer.goto(path)
+  await viewer.getByRole('button', { name: '開始觀看' }).click()
+  await expect(viewer.getByTestId('remaining')).toHaveText('3 秒')
+  const image = viewer.getByAltText('分享的圖片')
+  await expect(image).toBeVisible({ timeout: 10_000 })
+  const shown = Date.now()
+  await expect(image).toHaveCount(0, { timeout: 6000 })
+  expect(Date.now() - shown).toBeGreaterThan(2500)
+  expect(Date.now() - shown).toBeLessThan(4500)
+  await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
 })
 
 test('revoking a link interrupts the viewer, and a new link works', async ({ page, browser }) => {

@@ -12,6 +12,9 @@ const busy = ref(false)
 const password = ref('')
 const view = ref<api.View>()
 const remaining = ref(0)
+const total = ref(1)
+// Seconds of a countdown that starts when the content is visible, or 0.
+const pending = ref(0)
 const hidden = ref(false)
 const loading = ref(true)
 const attempt = ref(0)
@@ -65,6 +68,8 @@ function fail(cause: unknown) {
 function start(current: api.View, requested: number) {
   view.value = current
   deadline = endsAt(current, requested)
+  pending.value = current.burn_pending_seconds ?? 0
+  total.value = pending.value * 1000 || Math.max(1, deadline - performance.now())
   serverStart = Date.parse(current.server_now)
   localStart = performance.now()
   retries = 0
@@ -110,10 +115,25 @@ async function submitPassword() {
   }
 }
 
+/** The local countdown begins at once; the server follows as soon as it hears about it. */
+async function visible() {
+  loading.value = false
+  if (!pending.value || hidden.value) return
+  deadline = Math.min(deadline, performance.now() + pending.value * 1000)
+  pending.value = 0
+  for (let round = 0; round < 3 && phase.value === 'viewing'; round += 1) {
+    try {
+      return void await api.startCountdown(props.code)
+    } catch (cause) {
+      if (code(cause) === 'session_ended') return end()
+    }
+  }
+}
+
 function tick() {
   const now = performance.now()
-  remaining.value = deadline - now
-  if (remaining.value <= 0) return end()
+  if (deadline <= now) return end()
+  remaining.value = pending.value * 1000 || deadline - now
   const elapsed = now - localStart
   serverTime.value = new Date(serverStart + elapsed).toLocaleTimeString('zh-TW', { hour12: false })
   // Moves every few seconds, slowly enough to stay readable.
@@ -151,8 +171,10 @@ async function show() {
   if (phase.value !== 'viewing') return void (hidden.value = false)
   try {
     const requested = performance.now()
-    deadline = endsAt(await api.viewSession(props.code), requested)
+    // Never later than before: the server may not know yet that the countdown started.
+    deadline = Math.min(deadline, endsAt(await api.viewSession(props.code), requested))
     hidden.value = false
+    if (!loading.value) visible()
   } catch (cause) {
     if (code(cause) === 'session_ended') {
       hidden.value = false
@@ -177,60 +199,53 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <p v-if="phase === 'checking'" role="status">正在確認連結</p>
+  <div v-if="phase === 'checking'" role="status" class="m-auto text-muted">載入中</div>
 
-  <template v-else-if="phase === 'unavailable'">
-    <h1 class="text-3xl font-semibold">{{ error ? '目前無法開啟' : '這個連結無法使用' }}</h1>
-    <p class="mt-4" role="alert">{{ error || '連結可能已用完、到期、停用，或內容還在檢查中。' }}</p>
-    <button type="button" class="button-quiet mt-5" @click="check">再試一次</button>
-  </template>
+  <div v-else-if="phase === 'unavailable'" class="m-auto text-center">
+    <h1 class="text-2xl font-semibold">連結無法使用</h1>
+    <p v-if="error" role="alert" class="mt-2">{{ error }}</p>
+    <button type="button" class="button-quiet mt-4 text-muted" @click="check">再試一次</button>
+  </div>
 
-  <section v-else-if="phase === 'prompt'" class="panel">
-    <h1 class="text-2xl font-semibold">有人與你分享了內容</h1>
-    <p class="mt-3">這個連結可能只能觀看一次，而且有時間限制。按下「開始觀看」後就會計入次數並開始倒數，重新整理也不會重來。</p>
+  <section v-else-if="phase === 'prompt'" class="m-auto text-center">
+    <h1 class="sr-only">有人與你分享了內容</h1>
+    <button type="button" class="button min-h-16 px-12 text-xl" :disabled="busy" @click="open">開始觀看</button>
+    <p class="mt-5 text-muted">可能只能看一次</p>
     <p v-if="error" role="alert" class="mt-3 text-danger">{{ error }}</p>
-    <button type="button" class="button mt-5" :disabled="busy" @click="open">開始觀看</button>
   </section>
 
-  <form v-else-if="phase === 'password'" class="panel" @submit.prevent="submitPassword">
-    <h1 class="text-2xl font-semibold">需要密碼</h1>
-    <p class="mt-3">密碼正確後會立刻開始觀看與倒數。</p>
-    <label class="mt-4 block font-medium">
-      觀看密碼
-      <input v-model="password" type="password" required autocomplete="off" class="field" />
-    </label>
+  <form v-else-if="phase === 'password'" class="m-auto w-full max-w-xs text-center" @submit.prevent="submitPassword">
+    <h1 class="sr-only">需要密碼</h1>
+    <input v-model="password" type="password" required autocomplete="off" aria-label="觀看密碼" placeholder="密碼" class="field text-center text-xl" />
     <p v-if="error" role="alert" class="mt-3 text-danger">{{ error }}</p>
-    <button type="submit" class="button mt-5" :disabled="busy || !password">開始觀看</button>
+    <button type="submit" class="button mt-6 w-full" :disabled="busy || !password">開始觀看</button>
   </form>
 
-  <section v-else-if="phase === 'viewing' && view" aria-label="觀看內容">
-    <p class="flex flex-wrap justify-between gap-2">
-      <span>{{ view.burn_at ? '閱後即焚' : '觀看時間' }}</span>
-      <span role="timer" data-testid="remaining">剩餘 {{ formatRemaining(remaining) }}</span>
-    </p>
+  <section v-else-if="phase === 'viewing' && view" aria-label="觀看內容" class="my-auto">
+    <p role="timer" data-testid="remaining" class="mb-2 text-right tabular-nums">{{ formatRemaining(remaining) }}</p>
+    <div class="fuse" aria-hidden="true"><div :style="{ transform: `scaleX(${Math.max(0, remaining / total)})` }"></div></div>
     <p v-if="error" role="alert" class="mt-2 text-danger">{{ error }}</p>
-    <div class="relative mt-3 min-h-40 overflow-hidden rounded-xl bg-ink select-none" data-testid="stage" @contextmenu.prevent @dragstart.prevent>
+    <div class="relative min-h-40 overflow-hidden bg-ink select-none" data-testid="stage" @contextmenu.prevent @dragstart.prevent>
       <p v-if="loading && view.kind === 'image'" class="absolute inset-0 grid place-content-center text-white">載入中</p>
-      <div :class="{ invisible: hidden }">
-        <img v-if="view.kind === 'image'" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" alt="分享的圖片" draggable="false" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @load="loading = false" @error="broken" />
-        <video v-else ref="video" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" preload="none" controls playsinline disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @error="broken"></video>
+      <div :class="{ invisible: hidden || (loading && pending && view.kind === 'image') }">
+        <img v-if="view.kind === 'image'" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" alt="分享的圖片" draggable="false" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @load="visible" @error="broken" />
+        <video v-else ref="video" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" preload="none" :autoplay="pending > 0" controls playsinline disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @playing="visible" @error="broken"></video>
         <p aria-hidden="true" data-testid="watermark" class="pointer-events-none absolute text-sm text-white/70 [text-shadow:0_0_3px_black]" :style="{ left: `${mark.x}%`, top: `${mark.y}%` }">
           SecureLink {{ view.viewer_alias }} {{ serverTime }}
         </p>
       </div>
-      <p v-if="hidden" class="absolute inset-0 grid place-content-center text-white">已暫時遮蔽，倒數仍在進行</p>
+      <p v-if="hidden" class="absolute inset-0 grid place-content-center text-white">已遮蔽</p>
     </div>
-    <a v-if="view.download_assistance" :href="src" download class="button-quiet mt-4">下載</a>
+    <a v-if="view.download_assistance" :href="src" download class="button-quiet mt-2">下載</a>
   </section>
 
-  <template v-else>
-    <h1 class="text-3xl font-semibold">觀看已結束</h1>
-    <p class="mt-4" role="status">伺服器已停止提供這次觀看的內容。這無法收回觀看期間已被保存或截圖的部分。</p>
-    <button type="button" class="button-quiet mt-5" @click="check">重新確認連結</button>
-  </template>
+  <div v-else role="status" class="m-auto text-center">
+    <h1 class="text-2xl font-semibold">觀看已結束</h1>
+    <button type="button" class="button-quiet mt-4 text-muted" @click="check">再試一次</button>
+  </div>
 
   <!-- The address travels in the history entry, not in the URL. -->
-  <p v-if="phase !== 'checking'" class="mt-10 text-sm">
-    <RouterLink :to="{ path: '/report', state: { address } }" class="underline">檢舉這項內容</RouterLink>
+  <p v-if="phase !== 'checking'" class="mt-10 text-center text-sm text-muted">
+    <RouterLink :to="{ path: '/report', state: { address } }" class="underline-offset-4 hover:underline">檢舉</RouterLink>
   </p>
 </template>

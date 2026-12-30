@@ -164,6 +164,8 @@ export interface View {
   server_now: string
   expires_at: string
   burn_at: string | null
+  /** Set while a burning link waits for its content to appear. The Rust version never sends it. */
+  burn_pending_seconds?: number | null
   kind: 'image' | 'video'
   mime: string
   /** The Cloudflare version does not know the size of videos. */
@@ -195,6 +197,10 @@ export function verifyShare(code: string, password: string): Promise<unknown> {
 export function openShare(code: string, idempotencyKey: string): Promise<View> {
   return withSession(async () =>
     unwrap(client.post(`${share(code)}/open`, undefined, { headers: await headers({ 'Idempotency-Key': idempotencyKey }) })))
+}
+/** Tells the server that the content is visible, which starts the countdown of a burning link. */
+export function startCountdown(code: string): Promise<View> {
+  return withSession(async () => unwrap(client.post(`${share(code)}/start`, undefined, { headers: await headers() })))
 }
 export async function viewSession(code: string): Promise<View> {
   await startSession()

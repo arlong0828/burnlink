@@ -1,25 +1,35 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-paper: #f7f8f5;
-  --color-ink: #16241e;
-  --color-muted: #55665e;
-  --color-line: #cfd8d2;
-  --color-brand: #1f6b50;
-  --color-brand-strong: #154d39;
-  --color-danger: #a3271f;
+  --color-paper: #ffffff;
+  --color-soft: #f4f4f4;
+  --color-ink: #000000;
+  --color-muted: #6b6b6b;
+  --color-line: #e6e6e6;
+  --color-brand: #000000;
+  --color-brand-strong: #333333;
+  /* Only for the fuse: the line that burns while something uploads or runs out. */
+  --color-fuse: #ff4a1c;
+  --color-danger: #c81e1e;
   --font-sans: system-ui, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
 }
 
 @layer base {
   :root { color-scheme: light; }
   body { @apply bg-paper text-ink font-sans leading-relaxed antialiased; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-ink; }
 }
 
 @layer components {
-  .field { @apply mt-1 block w-full rounded-lg border border-line bg-white px-3 py-2.5 text-base; }
-  .button { @apply inline-flex cursor-pointer items-center justify-center rounded-lg bg-brand px-5 py-2.5 font-medium text-white hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50; }
-  .button-quiet { @apply inline-flex cursor-pointer items-center justify-center rounded-lg border border-line bg-white px-5 py-2.5 font-medium hover:border-brand; }
-  .panel { @apply rounded-2xl border border-line bg-white p-6 sm:p-8; }
+  .field { @apply mt-1 block w-full border-b border-line bg-transparent py-2.5 text-base focus:border-ink focus:outline-none; }
+  /* One setting per line: its name on the left, its value on the right. */
+  .row { @apply flex min-h-13 items-center justify-between gap-6 border-b border-line focus-within:border-ink; }
+  .row > :first-child { @apply shrink-0; }
+  .row > input:not([type='checkbox']), .row > select { @apply min-w-0 flex-1 bg-transparent py-3 text-right text-base outline-none placeholder:text-muted; }
+  .row > select { text-align-last: right; }
+  .button { @apply inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full bg-brand px-7 font-medium text-white hover:bg-brand-strong disabled:cursor-not-allowed disabled:bg-line disabled:text-muted; }
+  .button-quiet { @apply inline-flex min-h-11 cursor-pointer items-center justify-center underline-offset-4 hover:underline disabled:opacity-40; }
+  .panel { @apply border-t border-line pt-6; }
+  .fuse { @apply h-1 w-full overflow-hidden bg-line; }
+  .fuse > div { @apply h-full origin-left bg-fuse; }
 }

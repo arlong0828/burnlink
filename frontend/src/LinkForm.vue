@@ -16,10 +16,10 @@ function submit() {
 </script>
 
 <template>
-  <form class="space-y-4" @submit.prevent="submit">
+  <form @submit.prevent="submit">
     <LinkFields ref="fields" :link="link" with-expiry />
-    <p v-if="link" class="text-sm text-muted">儲存後，正在觀看的人會立即中斷。</p>
-    <div class="flex flex-wrap gap-3">
+    <p v-if="link" class="mt-3 text-sm text-muted">儲存會中斷正在觀看的人</p>
+    <div class="mt-4 flex gap-6">
       <button type="submit" class="button" :disabled="busy">{{ link ? '儲存變更' : '建立連結' }}</button>
       <button type="button" class="button-quiet" @click="emit('cancel')">取消</button>
     </div>

@@ -3,15 +3,11 @@ const appName = import.meta.env.VITE_APP_NAME || 'SecureLink'
 </script>
 
 <template>
-  <div class="mx-auto max-w-2xl px-5 pb-16">
-    <header class="flex flex-wrap items-center justify-between gap-3 py-6">
-      <RouterLink to="/" class="font-semibold text-brand">{{ appName }}</RouterLink>
-      <nav aria-label="主要" class="flex gap-5">
-        <RouterLink to="/" exact-active-class="underline underline-offset-4">上傳</RouterLink>
-        <RouterLink to="/manage" exact-active-class="underline underline-offset-4">管理內容</RouterLink>
-        <RouterLink to="/report" exact-active-class="underline underline-offset-4">檢舉</RouterLink>
-      </nav>
+  <div class="mx-auto flex min-h-svh max-w-md flex-col px-6">
+    <header class="flex items-center justify-between py-6">
+      <RouterLink to="/" class="font-semibold">{{ appName }}</RouterLink>
+      <RouterLink to="/manage" class="text-muted hover:text-ink" active-class="text-ink">管理</RouterLink>
     </header>
-    <main class="pt-8"><RouterView /></main>
+    <main class="flex flex-1 flex-col pt-6 pb-20"><RouterView /></main>
   </div>
 </template>

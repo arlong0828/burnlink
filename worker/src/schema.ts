@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS views (
   alias TEXT NOT NULL,
   UNIQUE (link_id, session, idempotency_hash)
 );
+-- Views of burning links whose content has not appeared yet, so their countdown has not started.
+CREATE TABLE IF NOT EXISTS loading (view_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS grants (
   id TEXT PRIMARY KEY,
   media_id TEXT NOT NULL,

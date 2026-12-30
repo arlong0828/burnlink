@@ -33,7 +33,9 @@ describe('ending access', () => {
   })
 
   it('cuts a running transfer at the burn deadline', async () => {
-    const { drain } = await watching({ burn_after_seconds: 3 })
+    const { code, viewer, drain } = await watching({ burn_after_seconds: 3 })
+    // Starting the countdown also shortens the transfer that is already running.
+    await viewer.call(200, 'POST', `share/${code}/start`)
     await sleep(3200)
     await expect(drain()).rejects.toThrow()
   })
