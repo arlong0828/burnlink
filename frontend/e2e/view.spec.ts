@@ -74,8 +74,10 @@ test('revoking a link interrupts the viewer, and a new link works', async ({ pag
   await viewer.reload()
   await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
 
-  const next = await createLink(page, '限制次數')
+  const next = await createLink(page, '限制次數', '', true)
   await viewer.goto(next)
   await viewer.getByRole('button', { name: '開始觀看' }).click()
   await expect(viewer.getByAltText('分享的圖片')).toBeVisible()
+  const [saved] = await Promise.all([viewer.waitForEvent('download'), viewer.getByRole('link', { name: '下載' }).click()])
+  expect(await saved.failure()).toBe(null)
 })

@@ -65,7 +65,7 @@ defineExpose({ create, change, clearPassword })
     <input v-model="removePassword" type="checkbox" class="size-5 accent-ink" @change="password = ''" />
   </label>
   <label class="row">
-    <span>可下載</span>
+    <span>允許對方下載</span>
     <input v-model="download" type="checkbox" class="size-5 accent-ink" />
   </label>
 </template>

@@ -238,7 +238,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="hidden" class="absolute inset-0 grid place-content-center text-white">已遮蔽</p>
     </div>
-    <a v-if="view.download_assistance" :href="src" download class="button-quiet mt-2">下載</a>
+    <a v-if="view.download_assistance" :href="`${src}&download=1`" download class="button mt-4 w-full">下載</a>
   </section>
 
   <div v-else role="status" class="m-auto text-center">

@@ -45,9 +45,10 @@ export async function owner(page: Page, file: Upload, limit: string, password = 
   return new URL(`http://${url}`).pathname
 }
 
-export async function createLink(page: Page, limit: string, password = ''): Promise<string> {
+export async function createLink(page: Page, limit: string, password = '', download = false): Promise<string> {
   await page.getByRole('button', { name: '新增連結' }).click()
   await limits(page, limit, password)
+  if (download) await page.getByLabel('允許對方下載').check()
   await page.getByRole('button', { name: '建立連結' }).click()
   const url = await page.getByTestId('link').last().locator('code').textContent()
   return new URL(url ?? '').pathname

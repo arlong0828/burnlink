@@ -656,7 +656,7 @@ export class Vault extends DurableObject<Env> {
     const value = cookie(request, this.linkCookie('view', code))
     if (!isCode(code) || !isToken(value)) throw unauthenticated()
     const now = Date.now()
-    const view = this.one(`SELECT v.id, v.expires_at, m.object_key, m.mime, m.bytes FROM ${JOINED}
+    const view = this.one(`SELECT v.id, v.expires_at, m.object_key, m.mime, m.bytes, l.download FROM ${JOINED}
       WHERE v.token_hash = ? AND v.session = ? AND l.code = ? AND v.version = l.version AND v.expires_at > ? AND ${LINK_IS_LIVE}`,
     this.hash('view', value), actor.id, code, now, now, now, now)
     if (!view) throw ended()
@@ -721,8 +721,12 @@ export class Vault extends DurableObject<Env> {
       }
     }
     this.ctx.waitUntil(send())
+    // Some mobile browsers only save a file when the server says so.
+    const saving = view.download === 1 && new URL(request.url).searchParams.has('download')
+    const extension = String(view.mime).split('/')[1]!.replace('jpeg', 'jpg').replace('quicktime', 'mov')
     const headers = new Headers({
-      'Content-Type': String(view.mime), 'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline',
+      'Content-Type': String(view.mime), 'Accept-Ranges': 'bytes', 
+      'Content-Disposition': saving ? `attachment; filename="securelink.${extension}"` : 'inline',
     })
     if (partial) headers.set('Content-Range', `bytes ${first}-${last}/${length}`)
     return new Response(pipe.readable, { status: partial ? 206 : 200, headers })

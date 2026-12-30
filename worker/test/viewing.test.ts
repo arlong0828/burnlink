@@ -109,4 +109,18 @@ describe('viewing', () => {
     await sql('UPDATE links SET code = ? WHERE id = ?', old, link.link_id)
     expect((await (await browser()).open(old)).status).toBe(201)
   })
+
+  it('offers the file for saving only when the owner allows it', async () => {
+    for (const [allowed, expected] of [[true, 'attachment; filename="securelink.png"'], [false, 'inline']] as const) {
+      const { code } = await share({ download_assistance: allowed })
+      const viewer = await browser()
+      await viewer.open(code)
+      const saved = await viewer.send('GET', `share/${code}/stream?download=1`)
+      expect(saved.headers.get('Content-Disposition')).toBe(expected)
+      await saved.arrayBuffer()
+      const shown = await viewer.send('GET', `share/${code}/stream`)
+      expect(shown.headers.get('Content-Disposition')).toBe('inline')
+      await shown.arrayBuffer()
+    }
+  })
 })
