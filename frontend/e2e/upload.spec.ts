@@ -5,13 +5,16 @@ const invite = readFileSync(new URL('../../deploy/dev/secrets/upload_invite', im
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 
-async function fill(page: Page, size?: number) {
-  await page.goto('/')
+async function fillFields(page: Page, size?: number) {
   await page.getByLabel('圖片或影片').setInputFiles({
     name: 'photo.png', mimeType: 'image/png', buffer: size ? Buffer.alloc(size, 1) : png,
   })
   await page.getByLabel('邀請碼').fill(invite)
   await page.getByLabel('我有權分享').check()
+}
+async function fill(page: Page, size?: number) {
+  await page.goto('/')
+  await fillFields(page, size)
   // Enabled once Cloudflare's testing widget has answered.
   await expect(page.getByRole('button', { name: '上傳', exact: true })).toBeEnabled({ timeout: 20_000 })
 }
@@ -89,6 +92,19 @@ test('cancelling an upload returns to a usable form', async ({ page }) => {
   expect((await cancelled).status()).toBe(202)
   await expect(page.getByRole('button', { name: '上傳', exact: true })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('offers to load a challenge again that never appeared', async ({ page }) => {
+  // The first script never answers.
+  await page.route('**/turnstile/v0/api.js*', () => undefined, { times: 1 })
+  // The unfinished script also keeps the load event waiting.
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.getByText('人機驗證載入中')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('人機驗證沒有載入', { timeout: 15_000 })
+  await page.getByRole('button', { name: '重新載入' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await fillFields(page)
+  await expect(page.getByRole('button', { name: '上傳', exact: true })).toBeEnabled({ timeout: 20_000 })
 })
 
 test('states the terms before uploading', async ({ page }) => {
