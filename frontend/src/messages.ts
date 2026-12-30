@@ -12,7 +12,7 @@ const errors: Record<string, string> = {
   empty_file: '這個檔案是空的。',
   unsupported_type: '不支援這種檔案格式。',
   invalid_expiry: '保存期限超出允許範圍。',
-  unauthenticated: '管理憑證無效、已到期，或內容已刪除。',
+  unauthenticated: '內容已到期或已刪除。',
   not_found: '找不到這項內容。',
   stale_version: '內容狀態剛剛有變動，已重新載入，請再確認一次。',
   invalid_description: '請填寫說明，最多 2000 字。',
@@ -42,7 +42,7 @@ export const statusText: Record<string, string> = {
   review: '人工審查中',
   ready: '可以分享',
   rejected: '檔案無法使用',
-  cancelled: '已取消',
+  cancelled: '內容已刪除或已焚毀',
 }
 
 export const linkStatusText: Record<string, string> = {

@@ -65,7 +65,7 @@ npm run dev                      # http://localhost:8787，只能用 localhost
    npx wrangler secret put TURNSTILE_SECRET
    ```
 
-更換 `TOKEN_KEY` 會讓所有 Session 與管理憑證失效。測試用的 Turnstile 金鑰在 localhost 以外會被拒絕。
+更換 `TOKEN_KEY` 會讓所有 Session 失效，已上傳的內容也無法再管理。測試用的 Turnstile 金鑰在 localhost 以外會被拒絕。
 
 ## 處理檢舉
 

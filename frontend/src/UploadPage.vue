@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import * as api from './api'
 import { accept, checkFile, expiryOptions } from './files'
-import { errorMessage, formatBytes, statusText } from './messages'
+import { errorMessage, formatBytes, formatTime, statusText } from './messages'
 import LinkFields from './LinkFields.vue'
+import LinkList from './LinkList.vue'
 import TurnstileCheck from './TurnstileCheck.vue'
 
 const session = ref<api.Session>()
@@ -20,8 +21,11 @@ const upload = ref<api.StartedUpload>()
 const status = ref<api.UploadState>('awaiting_upload')
 // The local file, so that looking at it neither loads anything nor spends a view.
 const preview = ref('')
-const copied = ref<'' | 'link' | 'credential'>('')
-const link = ref<api.ShareLink>()
+// Holds the links. Everything the uploader can still change is on this page.
+const media = ref<api.Media>()
+const copied = ref(false)
+const busy = ref(false)
+const confirming = ref(false)
 const linking = ref(false)
 const linkFields = useTemplateRef('linkFields')
 // Kept until the link exists, so that creating it can be repeated.
@@ -109,6 +113,7 @@ function poll() {
       if (upload.value) status.value = (await api.uploadStatus(upload.value.upload_id)).status
     } catch { /* The next round tries again. */ }
     if (status.value === 'processing' || status.value === 'in_review') poll()
+    else await reload()
   }, 5000)
 }
 
@@ -118,15 +123,10 @@ async function makeLink() {
   linking.value = true
   error.value = ''
   try {
-    const media = await api.openManagement(upload.value.management_credential)
-    let created: api.ShareLink
-    try {
-      created = await api.createLink(media.media_id, linkSettings, linkKey)
-    } finally {
-      // Awaited, or a late answer could end a session opened on the management page.
-      await api.closeManagement().catch(() => undefined)
-    }
-    link.value = created
+    const opened = await api.openManagement(upload.value.management_credential)
+    // The key makes repeating safe, also when only the last request failed.
+    await api.createLink(opened.media_id, linkSettings, linkKey)
+    media.value = await api.getMedia(opened.media_id)
     linkSettings = undefined
   } catch (cause) {
     error.value = errorMessage(cause)
@@ -135,15 +135,63 @@ async function makeLink() {
   }
 }
 
-async function copy(what: 'link' | 'credential', text: string) {
-  error.value = ''
+const lostAccess = (cause: unknown) =>
+  cause instanceof api.ApiError && (cause.code === 'unauthenticated' || cause.code === 'not_found')
+/** The access to manage runs out after a while, or another tab replaces it, so it is renewed once. */
+async function managing<T>(action: () => Promise<T>): Promise<T> {
   try {
-    await navigator.clipboard.writeText(text)
-    copied.value = what
-  } catch {
-    error.value = '無法自動複製，請手動選取。'
+    return await action()
+  } catch (cause) {
+    if (!lostAccess(cause) || !upload.value) throw cause
+    await api.openManagement(upload.value.management_credential)
+    return action()
   }
 }
+function gone() {
+  clearTimeout(timer)
+  media.value = undefined
+  status.value = 'cancelled'
+}
+
+async function run(action: () => Promise<void>) {
+  busy.value = true
+  error.value = ''
+  try {
+    await managing(action)
+  } catch (cause) {
+    if (lostAccess(cause)) gone()
+    else error.value = errorMessage(cause)
+    if (cause instanceof api.ApiError && cause.code === 'stale_version') await reload()
+  } finally {
+    busy.value = false
+    confirming.value = false
+  }
+}
+const refresh = () => run(async () => {
+  if (media.value) media.value = await api.getMedia(media.value.media_id)
+})
+/** Errors were already shown by the action that caused the change. */
+async function reload() {
+  const id = media.value?.media_id
+  if (!id) return
+  try {
+    const current = await managing(() => api.getMedia(id))
+    if (media.value?.media_id === id) media.value = current
+  } catch (cause) {
+    if (lostAccess(cause)) gone()
+  }
+}
+const remove = () => run(async () => {
+  if (!media.value) return
+  await api.deleteMedia(media.value)
+  gone()
+})
+function onCopy(succeeded: boolean) {
+  copied.value ||= succeeded
+  error.value = succeeded ? '' : '無法自動複製，請手動選取。'
+}
+/** Shows the current number of views when the uploader comes back to this tab. */
+const visibility = () => { if (!document.hidden && phase.value === 'done') void reload() }
 
 function warn(event: BeforeUnloadEvent) {
   if (uncopied.value || phase.value === 'sending') event.preventDefault()
@@ -158,18 +206,22 @@ function again() {
   upload.value = undefined
   file.value = undefined
   challenge.value = ''
-  copied.value = ''
-  link.value = linkSettings = undefined
+  copied.value = false
+  if (media.value) api.closeManagement().catch(() => undefined)
+  media.value = linkSettings = undefined
   error.value = ''
   phase.value = 'form'
 }
 
 onMounted(() => {
   window.addEventListener('beforeunload', warn)
+  document.addEventListener('visibilitychange', visibility)
   start()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', warn)
+  document.removeEventListener('visibilitychange', visibility)
+  if (media.value) api.closeManagement().catch(() => undefined)
   clearTimeout(timer)
   dropPreview()
   abort?.abort()
@@ -184,22 +236,26 @@ onBeforeUnmount(() => {
   <p v-if="session && !session.upload_enabled" role="status">目前無法上傳</p>
 
   <section v-else-if="phase === 'done' && upload" aria-label="上傳結果">
-    <p role="status" class="text-muted">{{ statusText[status] }}</p>
+    <p role="status" class="text-muted">{{ statusText[status] }}<template v-if="!refused">，{{ formatTime(upload.media_expires_at) }} 到期</template></p>
     <template v-if="!refused">
       <video v-if="file?.type.startsWith('video/')" :src="preview" controls playsinline aria-label="上傳的影片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain"></video>
       <img v-else :src="preview" alt="上傳的圖片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
-      <template v-if="link">
-        <code data-testid="share-url" class="mt-3 block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url.replace(/^https?:\/\//, '') }}</code>
-        <button type="button" class="button mt-6 w-full" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
-      </template>
+      <LinkList v-if="media" :media="media" :busy="busy" :run="run" @changed="reload" @copied="onCopy" />
       <p v-else-if="linking" class="mt-3">正在建立連結</p>
       <button v-else type="button" class="button mt-6 w-full" @click="makeLink">重新建立連結</button>
-      <div class="mt-12 border-t border-line pt-5 text-sm">
-        <div class="flex items-center justify-between gap-4">
-          <h2>管理憑證<span class="text-muted">（只顯示這一次）</span></h2>
-          <button type="button" class="button-quiet" @click="copy('credential', upload.management_credential)">{{ copied === 'credential' ? '已複製' : '複製憑證' }}</button>
+      <div v-if="media" class="mt-8">
+        <template v-if="confirming">
+          <p>確定刪除？無法復原。</p>
+          <div class="mt-3 flex gap-6">
+            <button type="button" class="button bg-danger hover:bg-danger" :disabled="busy" @click="remove">刪除內容</button>
+            <button type="button" class="button-quiet" @click="confirming = false">取消</button>
+          </div>
+        </template>
+        <div v-else class="flex gap-6">
+          <button type="button" class="button-quiet" :disabled="busy" @click="refresh">重新整理</button>
+          <button type="button" class="button-quiet text-danger" :disabled="busy" @click="confirming = true">刪除</button>
         </div>
-        <code data-testid="credential" class="block font-sans break-all text-muted select-all">{{ upload.management_credential }}</code>
+        <p class="mt-2 text-sm text-muted">離開此頁後，就無法再修改或刪除</p>
       </div>
     </template>
     <button type="button" class="button-quiet mt-8" :disabled="linking" @click="again">再傳一個</button>

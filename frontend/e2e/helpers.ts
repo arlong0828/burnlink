@@ -24,7 +24,7 @@ async function limits(page: Page, limit: string, password: string) {
   }
 }
 
-/** Uploads, takes the link offered right away and leaves the page at the management view. */
+/** Uploads, takes the link offered right away and leaves the page where the links are managed. */
 export async function owner(page: Page, file: Upload, limit: string, password = ''): Promise<string> {
   await page.goto('/')
   await page.getByLabel('圖片或影片').setInputFiles(file)
@@ -35,12 +35,8 @@ export async function owner(page: Page, file: Upload, limit: string, password = 
   await expect(button).toBeEnabled({ timeout: 20_000 })
   await button.click()
   const url = await page.getByTestId('share-url').textContent({ timeout: 20_000 })
-  const credential = (await page.getByTestId('credential').textContent()) ?? ''
   // Personal mode publishes after scanning and re-encoding.
   await expect(page.getByText('可以分享')).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('link', { name: '管理' }).click()
-  await page.getByLabel('管理憑證').fill(credential)
-  await page.getByRole('button', { name: '開啟' }).click()
   await expect(page.getByTestId('link')).toHaveCount(1)
   return new URL(`http://${url}`).pathname
 }
@@ -51,7 +47,7 @@ export async function createLink(page: Page, limit: string, password = '', downl
   if (download) await page.getByLabel('允許對方下載').check()
   await page.getByRole('button', { name: '建立連結' }).click()
   const url = await page.getByTestId('link').last().locator('code').textContent()
-  return new URL(url ?? '').pathname
+  return new URL(`http://${url}`).pathname
 }
 
 export async function visitor(browser: Browser): Promise<Page> {

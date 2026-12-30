@@ -5,7 +5,7 @@ import LinkForm from './LinkForm.vue'
 import { linkStatusText } from './messages'
 
 const props = defineProps<{ media: api.Media, busy: boolean, run: (action: () => Promise<void>) => Promise<void> }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: [], copied: [succeeded: boolean] }>()
 
 const creating = ref(false)
 const editing = ref('')
@@ -47,15 +47,19 @@ const revoke = (link: api.ShareLink) => props.run(async () => {
   emit('changed')
 })
 async function copy(link: api.ShareLink) {
-  await navigator.clipboard.writeText(link.share_url).then(() => { copied.value = link.link_id }, () => undefined)
+  await navigator.clipboard.writeText(link.share_url).then(() => {
+    copied.value = link.link_id
+    emit('copied', true)
+  }, () => emit('copied', false))
 }
 </script>
 
 <template>
-  <section class="mt-10" aria-label="分享連結">
-    <ul class="border-t border-line">
+  <section aria-label="分享連結">
+    <ul>
       <li v-for="link in media.links" :key="link.link_id" class="border-b border-line py-4" data-testid="link">
-        <code v-if="open(link)" class="block font-sans font-semibold break-all select-all">{{ link.share_url }}</code>
+        <code v-if="open(link)" data-testid="share-url" class="block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url.replace(/^https?:\/\//, '') }}</code>
+        <button v-if="open(link)" type="button" class="button my-3 w-full" @click="copy(link)">{{ copied === link.link_id ? '已複製' : '複製連結' }}</button>
         <p class="text-sm text-muted">
           {{ [linkStatusText[link.status], `已觀看 ${link.view_count}${link.max_views ? `/${link.max_views}` : ''} 次`, link.burn_after_seconds ? `${link.burn_after_seconds} 秒焚毀` : '', link.has_password ? '有密碼' : ''].filter(Boolean).join('，') }}
         </p>
@@ -69,7 +73,6 @@ async function copy(link: api.ShareLink) {
             </div>
           </div>
           <div v-else class="flex gap-6">
-            <button type="button" class="button-quiet" @click="copy(link)">{{ copied === link.link_id ? '已複製' : '複製' }}</button>
             <button v-if="editable(link)" type="button" class="button-quiet" @click="editing = link.link_id">修改</button>
             <button type="button" class="button-quiet text-danger" @click="revoking = link.link_id">停用</button>
           </div>
