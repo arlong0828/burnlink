@@ -39,6 +39,7 @@ async function submit() {
   <h1 class="text-2xl font-semibold">檢舉</h1>
   <section v-if="receipt" class="mt-6" role="status">
     <p>已收到檢舉</p>
+    <p class="mt-1 text-sm text-muted">為保護隱私，不會顯示處理結果</p>
     <code class="mt-2 block font-sans text-sm break-all text-muted select-all">{{ receipt }}</code>
   </section>
   <form v-else class="mt-4" @submit.prevent="submit">

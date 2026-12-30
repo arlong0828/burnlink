@@ -28,7 +28,7 @@ test('uploads, then manages and deletes with the credential', async ({ page }) =
   await expect(page.getByText('檢查中')).toBeVisible()
   const credential = (await page.getByTestId('credential').textContent()) ?? ''
   expect(credential).toMatch(/^[\w-]{43}$/)
-  await expect(page.getByTestId('share-url')).toHaveText(/\/s\/([\w-]{22}|[\w-]{8})$/)
+  await expect(page.getByTestId('share-url')).toHaveText(/\/(s\/[\w-]{22}|[\w-]{6})$/)
 
   // The credential stays out of the URL and every readable browser store.
   const stores = await page.evaluate(() =>
@@ -66,7 +66,7 @@ test('a link that could not be created can be requested again', async ({ page })
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: '複製連結' }).click()
   await expect(page.getByRole('button', { name: '已複製' })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`http://${url}`)
   await page.getByRole('button', { name: '再傳一個' }).click()
   await expect(page.getByRole('button', { name: '上傳', exact: true })).toBeVisible()
   await expect(page.getByTestId('share-url')).toHaveCount(0)
@@ -85,6 +85,13 @@ test('cancelling an upload returns to a usable form', async ({ page }) => {
   expect((await cancelled).status()).toBe(202)
   await expect(page.getByRole('button', { name: '上傳', exact: true })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('states the terms before uploading', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByLabel('沒有未經同意的私密影像')).not.toBeChecked()
+  const [terms] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: '使用須知' }).click()])
+  await expect(terms.getByRole('heading', { name: '使用須知' })).toBeVisible()
 })
 
 test('explains refused files and invites', async ({ page }) => {

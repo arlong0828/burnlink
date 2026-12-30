@@ -47,11 +47,17 @@ const JOINED = 'views v JOIN links l ON l.id = v.link_id JOIN media m ON m.id = 
 const iso = (time: SqlStorageValue | undefined) => new Date(time as number).toISOString()
 const token = () => randomBytes(32).toString('base64url')
 const isToken = (value: string) => /^[\w-]{43}$/.test(value)
-// Links made before codes became short have 22 characters and stay valid.
-const isCode = (value: string) => /^([\w-]{22}|[\w-]{8})$/.test(value)
-// No characters that look alike. 58^8 codes cannot be searched at the allowed request rate.
+// Links made before codes became short have 22 or 8 characters and stay valid.
+const isCode = (value: string) => /^([\w-]{22}|[\w-]{8}|[\w-]{6})$/.test(value)
+// No characters that look alike. Against guessing, 58^6 (38 billion) codes rely on the request limit
+// and on the few links that exist at a time; a password protects what is more sensitive.
 const CODE_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-const shareCode = () => Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
+// Codes share the address space with these pages.
+const PAGES = ['manage', 'report']
+function shareCode(): string {
+  const code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
+  return PAGES.includes(code) ? shareCode() : code
+}
 const isTestingSecret = (secret: string) => /^\dx0{15}/.test(secret)
 
 /**
@@ -417,7 +423,7 @@ export class Vault extends DurableObject<Env> {
   }
   private linkView(request: Request, link: Row) {
     return {
-      link_id: link.id, share_url: `${new URL(request.url).origin}/s/${link.code}`, status: this.linkStatus(link),
+      link_id: link.id, share_url: `${new URL(request.url).origin}/${String(link.code).length === 6 ? '' : 's/'}${link.code}`, status: this.linkStatus(link),
       has_password: link.password_hash !== null, expires_at: iso(link.expires_at), max_views: link.max_views,
       view_count: link.view_count, burn_after_seconds: link.burn_after, download_assistance: link.download === 1,
       version: link.version,

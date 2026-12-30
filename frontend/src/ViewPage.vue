@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { useRoute } from 'vue-router'
 import * as api from './api'
 import { endsAt, formatRemaining } from './countdown'
 import { errorMessage } from './messages'
@@ -29,7 +30,8 @@ let localStart = 0
 let ticker: ReturnType<typeof setInterval> | undefined
 let retries = 0
 
-const address = computed(() => `${location.origin}/s/${props.code}`)
+const route = useRoute()
+const address = computed(() => location.origin + route.path)
 const src = computed(() => api.streamUrl(props.code, attempt.value))
 
 function code(cause: unknown) {
@@ -241,6 +243,7 @@ onBeforeUnmount(() => {
 
   <div v-else role="status" class="m-auto text-center">
     <h1 class="text-2xl font-semibold">觀看已結束</h1>
+    <p class="mt-2 text-muted">已保存或截圖的內容無法收回</p>
     <button type="button" class="button-quiet mt-4 text-muted" @click="check">再試一次</button>
   </div>
 

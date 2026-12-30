@@ -42,7 +42,7 @@ export async function owner(page: Page, file: Upload, limit: string, password = 
   await page.getByLabel('管理憑證').fill(credential)
   await page.getByRole('button', { name: '開啟' }).click()
   await expect(page.getByTestId('link')).toHaveCount(1)
-  return new URL(url ?? '').pathname
+  return new URL(`http://${url}`).pathname
 }
 
 export async function createLink(page: Page, limit: string, password = ''): Promise<string> {

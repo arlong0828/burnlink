@@ -6,7 +6,7 @@ import { bindings, Browser, browser, share, sleep, sql, vault } from './helpers'
 describe('viewing', () => {
   it('gives a single view to exactly one of many simultaneous viewers', async () => {
     const { code } = await share({ max_views: 1 })
-    expect(code).toMatch(/^[1-9A-HJ-NP-Za-km-z]{8}$/)
+    expect(code).toMatch(/^[1-9A-HJ-NP-Za-km-z]{6}$/)
     const viewers = await Promise.all(Array.from({ length: 100 }, browser))
     const results = await Promise.all(viewers.map(async (viewer) => (await viewer.open(code)).status))
     expect(results.filter((status) => status === 201)).toHaveLength(1)

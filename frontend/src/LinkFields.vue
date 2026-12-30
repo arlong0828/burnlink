@@ -42,6 +42,7 @@ defineExpose({ create, change, clearPassword })
       <option v-for="seconds in [3, 5, 10, 15]" :key="seconds" :value="seconds">看一次，{{ seconds }} 秒後焚毀</option>
     </select>
   </label>
+  <p v-if="typeof limit === 'number'" class="py-2 text-sm text-muted">無法收回對方已保存或截圖的內容</p>
   <label v-if="limit === 'views'" class="row">
     <span>最多次數</span>
     <input v-model.number="views" type="number" min="1" max="1000000" required />

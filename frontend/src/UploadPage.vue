@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
     <p role="status" class="text-muted">{{ statusText[status] }}</p>
     <template v-if="!refused">
       <template v-if="link">
-        <code data-testid="share-url" class="mt-3 block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url }}</code>
+        <code data-testid="share-url" class="mt-3 block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url.replace(/^https?:\/\//, '') }}</code>
         <button type="button" class="button mt-6 w-full" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
       </template>
       <p v-else-if="linking" class="mt-3">正在建立連結</p>
@@ -217,9 +217,9 @@ onBeforeUnmount(() => {
           <input v-model.trim="invite" type="password" required autocomplete="off" />
         </label>
       </div>
-      <label class="mt-6 flex items-center gap-3">
-        <input v-model="accepted" type="checkbox" required class="size-5 shrink-0 accent-ink" />
-        <span>我有權分享這個檔案</span>
+      <label class="mt-6 flex items-start gap-3">
+        <input v-model="accepted" type="checkbox" required class="mt-0.5 size-5 shrink-0 accent-ink" />
+        <span>我有權分享這個檔案，內容不違法，也沒有未經同意的私密影像，並同意使用須知</span>
       </label>
       <TurnstileCheck ref="turnstile" v-model="challenge" :site-key="session.turnstile_site_key" class="mt-6" />
     </fieldset>
