@@ -29,21 +29,22 @@ test('uploads, then manages and deletes on the same page', async ({ page }) => {
   const initialized = page.waitForResponse('**/uploads/init')
   await page.getByRole('button', { name: '上傳', exact: true }).click()
   await expect(page.getByTestId('share-url')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('檢查中')).toBeVisible()
   const preview = page.getByAltText('上傳的圖片')
   await expect.poll(() => preview.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
   const credential: string = (await (await initialized).json()).data.management_credential
   expect(credential).toMatch(/^[\w-]{43}$/)
   await expect(page.getByTestId('share-url')).toHaveText(/\/(s\/[\w-]{22}|[\w-]{6})$/)
 
-  // The credential stays out of the URL and every readable browser store.
+  // The credential is remembered for coming back, and stays out of everything else.
   const stores = await page.evaluate(() =>
-    JSON.stringify([location.href, document.cookie, { ...localStorage }, { ...sessionStorage }, history.state]))
+    JSON.stringify([location.href, document.cookie, { ...sessionStorage }, history.state]))
   expect(stores).not.toContain(credential)
   const cookies = (await page.context().cookies()).filter((cookie) => cookie.name.startsWith('__Host-sl_'))
   expect(cookies).toHaveLength(2)
   for (const cookie of cookies) expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
 
+  await page.reload()
+  await page.getByRole('button', { name: /^photo\.png/ }).click()
   await page.getByRole('button', { name: '修改' }).click()
   await page.getByLabel('允許對方下載').check()
   // The access to manage has run out meanwhile and is renewed without asking.
@@ -59,6 +60,8 @@ test('uploads, then manages and deletes on the same page', async ({ page }) => {
   await expect(page.getByTestId('link')).toHaveCount(0)
   // The refused request before the renewal is the only expected error.
   expect(problems.filter((text) => !text.includes('401'))).toEqual([])
+  await page.getByRole('button', { name: '再傳一個' }).click()
+  await expect(page.getByText('最近上傳')).toHaveCount(0)
   await page.goto('/manage')
   await expect(page).toHaveURL(/\/$/)
 })

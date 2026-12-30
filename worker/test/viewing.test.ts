@@ -123,4 +123,39 @@ describe('viewing', () => {
       await shown.arrayBuffer()
     }
   })
+
+  it('tells the uploader roughly where a link was opened, also after it burned', async () => {
+    const { code, owner, id, started, link } = await share({ burn_after_seconds: 3 })
+    const viewer = await browser()
+    viewer.cf = { country: 'TW', city: '台中' }
+    const headers = {
+      'Idempotency-Key': crypto.randomUUID(), 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)',
+      'X-Client-Place': encodeURIComponent('["US","Forged"]'),
+    }
+    for (let round = 0; round < 2; round += 1) expect((await viewer.send('POST', `share/${code}/open`, undefined, headers)).status).toBe(201)
+    const expected = [{ country: 'TW', city: '台中', device: 'iPhone', opened_at: expect.any(String) }]
+    expect((await owner.call(200, 'GET', `media/${id}`)).links[0].visits).toEqual(expected)
+
+    const [view] = await sql('SELECT id FROM views WHERE link_id = ?', link.link_id)
+    await sql('UPDATE links SET burn_at = 1 WHERE id = ?', link.link_id)
+    await runDurableObjectAlarm(vault())
+    const authorization = { Authorization: `Bearer ${started.management_credential}` }
+    expect(await owner.call(401, 'POST', 'management/session', undefined, authorization)).toBe('unauthenticated')
+    expect(await owner.call(200, 'POST', 'management/history', undefined, authorization)).toEqual({ visits: expected })
+    expect(await viewer.call(401, 'POST', 'management/history', undefined, { Authorization: `Bearer ${'A'.repeat(43)}` })).toBe('unauthenticated')
+    // Removed for good together with the content.
+    await sql('UPDATE media SET deleted_at = 1 WHERE id = ?', id)
+    await runDurableObjectAlarm(vault())
+    expect(await sql('SELECT * FROM visits WHERE view_id = ?', view!.id!)).toEqual([])
+  })
+
+  it('deletes the list of views when the uploader deletes the content', async () => {
+    const { code, owner, id, link } = await share()
+    await (await browser()).open(code)
+    const [view] = await sql('SELECT id FROM views WHERE link_id = ?', link.link_id)
+    const { version, links } = await owner.call(200, 'GET', `media/${id}`)
+    expect(links[0].visits).toMatchObject([{ country: '', city: '', device: '其他裝置' }])
+    await owner.call(202, 'DELETE', `media/${id}`, undefined, { 'If-Match': `"${version}"` })
+    expect(await sql('SELECT * FROM visits WHERE view_id = ?', view!.id!)).toEqual([])
+  })
 })

@@ -5,7 +5,9 @@ import { accept, checkFile, expiryOptions } from './files'
 import { errorMessage, formatBytes, formatTime, statusText } from './messages'
 import LinkFields from './LinkFields.vue'
 import LinkList from './LinkList.vue'
+import { addRecent, clearRecent, dropRecent, loadRecent, type Recent } from './recent'
 import TurnstileCheck from './TurnstileCheck.vue'
+import VisitList from './VisitList.vue'
 
 const session = ref<api.Session>()
 const file = ref<File>()
@@ -16,8 +18,11 @@ const accepted = ref(false)
 const error = ref('')
 const phase = ref<'form' | 'sending' | 'done'>('form')
 const progress = ref(0)
-// Component state only: the credential must never reach storage, the URL or a log.
-const upload = ref<api.StartedUpload>()
+// The credential must never reach the URL or a log.
+const upload = ref<Pick<Recent, 'upload_id' | 'media_expires_at' | 'management_credential'>>()
+const recent = ref(loadRecent())
+// Shown once the content has ended.
+const visits = ref<api.Visit[]>([])
 const status = ref<api.UploadState>('awaiting_upload')
 // The local file, so that looking at it neither loads anything nor spends a view.
 const preview = ref('')
@@ -40,7 +45,9 @@ let idempotencyKey = ''
 const expiries = computed(() => expiryOptions(session.value?.max_retention_seconds ?? 0))
 const ready = computed(() => file.value && invite.value && challenge.value && accepted.value)
 const refused = computed(() => status.value === 'rejected' || status.value === 'cancelled')
-const uncopied = computed(() => phase.value === 'done' && !refused.value && !copied.value)
+const remembered = computed(() =>
+  recent.value.some((entry) => entry.management_credential === upload.value?.management_credential))
+const uncopied = computed(() => phase.value === 'done' && !refused.value && !copied.value && !remembered.value)
 
 async function start() {
   error.value = ''
@@ -86,6 +93,10 @@ async function submit() {
     await api.putFile(started, source, abort.signal, (ratio) => { progress.value = ratio })
     status.value = (await api.completeUpload(started.upload_id)).status
     upload.value = started
+    recent.value = addRecent({
+      name: source.name, uploaded_at: new Date().toISOString(), media_expires_at: started.media_expires_at,
+      upload_id: started.upload_id, management_credential: started.management_credential,
+    })
     preview.value = URL.createObjectURL(source)
     linkSettings = settings
     linkKey = crypto.randomUUID()
@@ -110,10 +121,10 @@ async function submit() {
 function poll() {
   timer = setTimeout(async () => {
     try {
-      if (upload.value) status.value = (await api.uploadStatus(upload.value.upload_id)).status
+      if (media.value) await reload()
+      else if (upload.value) status.value = (await api.uploadStatus(upload.value.upload_id)).status
     } catch { /* The next round tries again. */ }
     if (status.value === 'processing' || status.value === 'in_review') poll()
-    else await reload()
   }, 5000)
 }
 
@@ -126,7 +137,7 @@ async function makeLink() {
     const opened = await api.openManagement(upload.value.management_credential)
     // The key makes repeating safe, also when only the last request failed.
     await api.createLink(opened.media_id, linkSettings, linkKey)
-    media.value = await api.getMedia(opened.media_id)
+    display(await api.getMedia(opened.media_id))
     linkSettings = undefined
   } catch (cause) {
     error.value = errorMessage(cause)
@@ -147,10 +158,45 @@ async function managing<T>(action: () => Promise<T>): Promise<T> {
     return action()
   }
 }
+function display(current: api.Media) {
+  media.value = current
+  const names: Record<string, api.UploadState> = { pending: 'awaiting_upload', review: 'in_review' }
+  status.value = names[current.status] ?? current.status as api.UploadState
+}
 function gone() {
   clearTimeout(timer)
   media.value = undefined
   status.value = 'cancelled'
+}
+/** Burned or expired: only the list of views is left. */
+async function ended() {
+  gone()
+  const credential = upload.value?.management_credential
+  if (!credential) return
+  try {
+    const history = await api.viewHistory(credential)
+    if (upload.value?.management_credential === credential) visits.value = history.visits
+  } catch (cause) {
+    if (lostAccess(cause)) recent.value = dropRecent(credential)
+  }
+}
+async function reopen(entry: Recent) {
+  busy.value = true
+  error.value = ''
+  try {
+    upload.value = entry
+    display(await api.openManagement(entry.management_credential))
+    copied.value = true
+    phase.value = 'done'
+    if (status.value === 'processing' || status.value === 'in_review') poll()
+  } catch (cause) {
+    if (lostAccess(cause)) {
+      await ended()
+      phase.value = 'done'
+    } else error.value = errorMessage(cause)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function run(action: () => Promise<void>) {
@@ -159,7 +205,7 @@ async function run(action: () => Promise<void>) {
   try {
     await managing(action)
   } catch (cause) {
-    if (lostAccess(cause)) gone()
+    if (lostAccess(cause)) await ended()
     else error.value = errorMessage(cause)
     if (cause instanceof api.ApiError && cause.code === 'stale_version') await reload()
   } finally {
@@ -168,7 +214,7 @@ async function run(action: () => Promise<void>) {
   }
 }
 const refresh = () => run(async () => {
-  if (media.value) media.value = await api.getMedia(media.value.media_id)
+  if (media.value) display(await api.getMedia(media.value.media_id))
 })
 /** Errors were already shown by the action that caused the change. */
 async function reload() {
@@ -176,15 +222,16 @@ async function reload() {
   if (!id) return
   try {
     const current = await managing(() => api.getMedia(id))
-    if (media.value?.media_id === id) media.value = current
+    if (media.value?.media_id === id) display(current)
   } catch (cause) {
-    if (lostAccess(cause)) gone()
+    if (lostAccess(cause)) await ended()
   }
 }
 const remove = () => run(async () => {
   if (!media.value) return
   await api.deleteMedia(media.value)
   gone()
+  if (upload.value) recent.value = dropRecent(upload.value.management_credential)
 })
 function onCopy(succeeded: boolean) {
   copied.value ||= succeeded
@@ -209,6 +256,8 @@ function again() {
   copied.value = false
   if (media.value) api.closeManagement().catch(() => undefined)
   media.value = linkSettings = undefined
+  visits.value = []
+  recent.value = loadRecent()
   error.value = ''
   phase.value = 'form'
 }
@@ -238,8 +287,10 @@ onBeforeUnmount(() => {
   <section v-else-if="phase === 'done' && upload" aria-label="上傳結果">
     <p role="status" class="text-muted">{{ statusText[status] }}<template v-if="!refused">，{{ formatTime(upload.media_expires_at) }} 到期</template></p>
     <template v-if="!refused">
+      <template v-if="preview">
       <video v-if="file?.type.startsWith('video/')" :src="preview" controls playsinline aria-label="上傳的影片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain"></video>
       <img v-else :src="preview" alt="上傳的圖片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
+      </template>
       <LinkList v-if="media" :media="media" :busy="busy" :run="run" @changed="reload" @copied="onCopy" />
       <p v-else-if="linking" class="mt-3">正在建立連結</p>
       <button v-else type="button" class="button mt-6 w-full" @click="makeLink">重新建立連結</button>
@@ -255,9 +306,10 @@ onBeforeUnmount(() => {
           <button type="button" class="button-quiet" :disabled="busy" @click="refresh">重新整理</button>
           <button type="button" class="button-quiet text-danger" :disabled="busy" @click="confirming = true">刪除</button>
         </div>
-        <p class="mt-2 text-sm text-muted">離開此頁後，就無法再修改或刪除</p>
+        <p class="mt-2 text-sm text-muted">{{ remembered ? '之後可從「最近上傳」回來' : '離開此頁後，就無法再修改或刪除' }}</p>
       </div>
     </template>
+    <VisitList v-else :visits="visits" />
     <button type="button" class="button-quiet mt-8" :disabled="linking" @click="again">再傳一個</button>
   </section>
 
@@ -301,4 +353,18 @@ onBeforeUnmount(() => {
     </div>
     <button v-else type="submit" class="button mt-6 w-full" :disabled="!ready">上傳</button>
   </form>
+  <section v-if="phase === 'form' && recent.length" class="mt-14" aria-label="最近上傳">
+    <div class="flex items-center justify-between">
+      <h2 class="font-semibold">最近上傳</h2>
+      <button type="button" class="button-quiet text-sm text-muted" @click="recent = clearRecent()">清除紀錄</button>
+    </div>
+    <ul class="border-t border-line">
+      <li v-for="entry in recent" :key="entry.management_credential" class="border-b border-line">
+        <button type="button" class="flex min-h-13 w-full cursor-pointer items-center justify-between gap-4 text-left hover:underline" :disabled="busy" @click="reopen(entry)">
+          <span class="truncate">{{ entry.name }}</span>
+          <span class="shrink-0 text-sm text-muted">{{ formatTime(entry.uploaded_at) }}</span>
+        </button>
+      </li>
+    </ul>
+  </section>
 </template>

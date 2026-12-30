@@ -124,6 +124,11 @@ export function openManagement(credential: string): Promise<Media> {
       headers: await headers({ Authorization: `Bearer ${credential}` }),
     })))
 }
+/** Who opened content that has already ended. */
+export function viewHistory(credential: string): Promise<{ visits: Visit[] }> {
+  return withSession(async () =>
+    unwrap(client.post('/management/history', undefined, { headers: await headers({ Authorization: `Bearer ${credential}` }) })))
+}
 export function closeManagement(): Promise<unknown> {
   return withSession(async () => client.delete('/management/session', { headers: await headers() }))
 }
@@ -148,6 +153,14 @@ export interface ShareLink {
   burn_after_seconds: number | null
   download_assistance: boolean
   version: number
+  /** Newest first. Only the Cloudflare version records them. */
+  visits?: Visit[]
+}
+export interface Visit {
+  opened_at: string
+  country: string
+  city: string
+  device: string
 }
 export interface NewLink {
   password: string | null

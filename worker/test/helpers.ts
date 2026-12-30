@@ -23,10 +23,12 @@ export class Browser {
   private readonly cookies = new Map<string, string>()
   private readonly address = `2001:db8:0:${(Browser.count += 1).toString(16)}::1`
   csrf = ''
+  /** What Cloudflare reports about the connection. */
+  cf: Record<string, string> = {}
 
   async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     const response = await SELF.fetch(`${ORIGIN}${path.startsWith('/') ? path : `/api/v1/${path}`}`, {
-      method,
+      method, cf: this.cf,
       headers: {
         'CF-Connecting-IP': this.address,
         Cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),

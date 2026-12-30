@@ -91,3 +91,11 @@ export function shareOrigin(url: string, subdomain: string): string {
   if (!subdomain || labels.length < 3 || hostname.endsWith('.workers.dev') || /^[\d.]+$/.test(hostname)) return origin
   return `${protocol}//${[subdomain, ...labels.slice(1)].join('.')}`
 }
+
+/** The kind of device only. The full browser identification is not kept. */
+export function device(userAgent: string): string {
+  const known: [RegExp, string][] = [
+    [/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, 'Android'], [/Windows/, 'Windows'], [/Macintosh/, 'Mac'], [/CrOS/, 'Chromebook'], [/Linux/, 'Linux'],
+  ]
+  return known.find(([pattern]) => pattern.test(userAgent))?.[1] ?? '其他裝置'
+}

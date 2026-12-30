@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import * as api from './api'
 import LinkForm from './LinkForm.vue'
+import VisitList from './VisitList.vue'
 import { linkStatusText } from './messages'
 
 const props = defineProps<{ media: api.Media, busy: boolean, run: (action: () => Promise<void>) => Promise<void> }>()
@@ -63,6 +64,7 @@ async function copy(link: api.ShareLink) {
         <p class="text-sm text-muted">
           {{ [linkStatusText[link.status], `已觀看 ${link.view_count}${link.max_views ? `/${link.max_views}` : ''} 次`, link.burn_after_seconds ? `${link.burn_after_seconds} 秒焚毀` : '', link.has_password ? '有密碼' : ''].filter(Boolean).join('，') }}
         </p>
+        <VisitList :visits="link.visits ?? []" />
         <template v-if="open(link)">
           <LinkForm v-if="editing === link.link_id" class="mt-3" :link="link" :busy="busy" @change="change(link, $event)" @cancel="editing = ''" />
           <div v-else-if="revoking === link.link_id" class="mt-3">

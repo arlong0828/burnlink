@@ -34,6 +34,17 @@ test('a burning link shows its content once and ends on time', async ({ page, br
   await viewer.reload()
   await expect(viewer.getByRole('heading', { name: '觀看已結束' })).toBeVisible()
 
+  if (process.env.E2E_WORKER) {
+    // The uploader comes back and still sees that it was opened.
+    await page.goto('/')
+    await page.getByRole('button', { name: /^photo\.png/ }).click()
+    await expect(page.getByRole('status')).toContainText('已焚毀')
+    await expect(page.getByTestId('visit')).toHaveCount(1)
+    await page.getByRole('button', { name: '再傳一個' }).click()
+    await page.getByRole('button', { name: '清除紀錄' }).click()
+    await expect(page.getByText('最近上傳')).toHaveCount(0)
+  }
+
   await viewer.getByRole('link', { name: '檢舉' }).click()
   await expect(viewer.getByLabel('分享網址')).toHaveValue(new RegExp(`${path}$`))
 })

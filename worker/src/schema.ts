@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS views (
   alias TEXT NOT NULL,
   UNIQUE (link_id, session, idempotency_hash)
 );
+-- What the uploader sees about each view. The place is Cloudflare's estimate from the address,
+-- which itself is not stored.
+CREATE TABLE IF NOT EXISTS visits (
+  view_id INTEGER PRIMARY KEY, opened_at INTEGER NOT NULL, country TEXT NOT NULL, city TEXT NOT NULL, device TEXT NOT NULL
+);
 -- Views of burning links whose content has not appeared yet, so their countdown has not started.
 CREATE TABLE IF NOT EXISTS loading (view_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS grants (

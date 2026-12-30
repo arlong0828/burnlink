@@ -6,7 +6,7 @@ import {
   type Reply,
 } from './http'
 import { cleanImage, cleanVideo, InvalidMedia, isWebm } from './media'
-import { checkPassword, checkUpload, network, selectRange, shareOrigin, validKey, viewLimit } from './rules'
+import { checkPassword, checkUpload, device, network, selectRange, shareOrigin, validKey, viewLimit } from './rules'
 import { SCHEMA } from './schema'
 
 const SECOND = 1000
@@ -21,6 +21,7 @@ const VIEW_SECONDS = 300
 const LOAD_SECONDS = 60
 const UPLOAD_SECONDS = 900
 const MAX_LINKS = 50
+const MAX_VISITS = 50
 const MAX_STREAMS = 100
 const MAX_STREAMS_PER_VIEW = 2
 const RANGE_BYTES = 1024 * 1024
@@ -101,6 +102,7 @@ export class Vault extends DurableObject<Env> {
       case 'GET uploads/*/status': return this.uploadStatus(request, id)
       case 'DELETE uploads/*': return this.cancelUpload(request, id)
       case 'POST management/session': return this.startManagement(request)
+      case 'POST management/history': return this.history(request)
       case 'DELETE management/session': return this.endManagement(request)
       case 'GET media/*': return { status: 200, data: this.mediaView(request, this.managed(request, id)) }
       case 'DELETE media/*': return this.deleteMedia(request, id)
@@ -362,10 +364,34 @@ export class Vault extends DurableObject<Env> {
     return media
   }
 
+  private credential(request: Request, actor: Actor): string {
+    this.limit('credential', actor.client, Number(this.env.CREDENTIAL_ATTEMPTS_PER_MINUTE))
+    return /^Bearer (.*)$/.exec(request.headers.get('Authorization') ?? '')?.[1] ?? ''
+  }
+  /** Who opened content that has already ended. Everything else about it is gone. */
+  private history(request: Request): Reply {
+    const credential = this.credential(request, this.actor(request))
+    const media = isToken(credential) && this.one('SELECT id FROM media WHERE credential_hash = ?', this.hash('credential', credential))
+    if (!media) throw unauthenticated()
+    return { status: 200, data: { visits: this.visits('l.media_id', media.id!) } }
+  }
+  private visits(column: 'l.id' | 'l.media_id', id: SqlStorageValue) {
+    return this.sql.exec(`SELECT i.* FROM visits i JOIN views v ON v.id = i.view_id JOIN links l ON l.id = v.link_id
+      WHERE ${column} = ? ORDER BY i.view_id DESC LIMIT ${MAX_VISITS}`, id).toArray()
+      .map((visit) => ({ opened_at: iso(visit.opened_at), country: visit.country, city: visit.city, device: visit.device }))
+  }
+  private recordVisit(request: Request, view: SqlStorageValue): void {
+    let place: unknown[] = []
+    try {
+      place = JSON.parse(decodeURIComponent(request.headers.get('X-Client-Place') ?? '')) as unknown[]
+    } catch { /* Unknown. */ }
+    const [country, city] = [place[0], place[1]].map((part) => String(part ?? '').slice(0, 100))
+    this.sql.exec('INSERT INTO visits VALUES (?, ?, ?, ?, ?)', view, Date.now(), country!, city!, device(request.headers.get('User-Agent') ?? ''))
+  }
+
   private startManagement(request: Request): Reply {
     const actor = this.actor(request)
-    this.limit('credential', actor.client, Number(this.env.CREDENTIAL_ATTEMPTS_PER_MINUTE))
-    const credential = /^Bearer (.*)$/.exec(request.headers.get('Authorization') ?? '')?.[1] ?? ''
+    const credential = this.credential(request, actor)
     const now = Date.now()
     const media = isToken(credential) && this.one(
       "SELECT * FROM media WHERE credential_hash = ? AND status <> 'deleted' AND expires_at > ?", this.hash('credential', credential), now)
@@ -388,7 +414,7 @@ export class Vault extends DurableObject<Env> {
       media_id: media.id, kind: media.kind, status: media.status, bytes: media.size,
       created_at: iso(media.created_at), expires_at: iso(media.expires_at), version: media.version,
       links: this.sql.exec('SELECT * FROM links WHERE media_id = ? ORDER BY rowid', media.id!).toArray()
-        .map((link) => this.linkView(request, link)),
+        .map((link) => ({ ...this.linkView(request, link), visits: this.visits('l.id', link.id!) })),
     }
   }
   private deleteMedia(request: Request, id: string): Reply {
@@ -397,6 +423,7 @@ export class Vault extends DurableObject<Env> {
     const media = this.managed(request, id)
     if (media.version !== version) throw new ApiError(412, 'stale_version')
     this.remove(id)
+    this.sql.exec('DELETE FROM visits WHERE view_id IN (SELECT v.id FROM views v JOIN links l ON l.id = v.link_id WHERE l.media_id = ?)', id)
     return { status: 202, data: { status: 'cancelled' } }
   }
 
@@ -602,6 +629,7 @@ export class Vault extends DurableObject<Env> {
     const { id } = this.one(`INSERT INTO views (link_id, session, token_hash, version, expires_at, idempotency_hash, alias)
       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, link.id!, actor.id, this.hash('view', value), link.version!, expiresAt, idempotency,
     `V-${randomBytes(4).toString('hex').toUpperCase()}`)!
+    this.recordVisit(request, id!)
     if (burnAt !== null) this.sql.exec('INSERT INTO loading VALUES (?)', id!)
     return { status: 201, data: this.viewState(this.latestView(actor, code)!), cookies }
   }
@@ -868,6 +896,7 @@ export class Vault extends DurableObject<Env> {
     // Kept for a day, so that a viewer still learns that the view has ended.
     const gone = "SELECT id FROM media WHERE status = 'deleted' AND stored = 0 AND deleted_at <= ?"
     this.sql.exec(`DELETE FROM views WHERE link_id IN (SELECT id FROM links WHERE media_id IN (${gone}))`, now - DAY)
+    this.sql.exec('DELETE FROM visits WHERE view_id NOT IN (SELECT id FROM views)')
     this.sql.exec(`DELETE FROM links WHERE media_id IN (${gone})`, now - DAY)
     this.sql.exec(`DELETE FROM media WHERE id IN (${gone})`, now - DAY)
   }

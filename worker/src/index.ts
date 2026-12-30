@@ -13,6 +13,7 @@ export default {
     const headers = new Headers(request.headers)
     // Set by Cloudflare and overwritten here, so clients cannot choose it.
     headers.set('X-Client-Address', request.headers.get('CF-Connecting-IP') ?? '')
+    headers.set('X-Client-Place', encodeURIComponent(JSON.stringify([request.cf?.country ?? '', request.cf?.city ?? ''])))
     if (request.method !== 'PUT') return vault.fetch(new Request(request, { headers }))
 
     headers.set('X-Content-Length', request.headers.get('Content-Length') ?? '')

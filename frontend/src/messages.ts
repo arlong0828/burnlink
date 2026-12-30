@@ -61,3 +61,10 @@ export function formatBytes(bytes: number): string {
 export function formatTime(value: string): string {
   return new Date(value).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' })
 }
+
+const regions = new Intl.DisplayNames('zh-TW', { type: 'region' })
+/** An estimate from the address. XX and T1 stand for unknown places and the Tor network. */
+export function placeName(country: string, city: string): string {
+  if (!/^[A-Z]{2}$/.test(country) || country === 'XX') return '位置不明'
+  return [regions.of(country) ?? country, city].filter(Boolean).join(' ')
+}
