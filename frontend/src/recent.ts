@@ -8,6 +8,8 @@ export interface Recent {
   media_expires_at: string
   upload_id: string
   management_credential: string
+  /** A small JPEG as base64. It never leaves this device. */
+  thumbnail?: string
 }
 const KEY = 'recent-uploads'
 const MAX = 20
@@ -35,6 +37,8 @@ function change(edit: (entries: Recent[]) => Recent[]): Recent[] {
   return loadRecent()
 }
 export const addRecent = (entry: Recent) => change((entries) => [entry, ...entries])
+export const setThumbnail = (credential: string, thumbnail: string) =>
+  change((entries) => entries.map((entry) => entry.management_credential === credential ? { ...entry, thumbnail } : entry))
 export const dropRecent = (credential: string) =>
   change((entries) => entries.filter((entry) => entry.management_credential !== credential))
 export const clearRecent = () => change(() => [])

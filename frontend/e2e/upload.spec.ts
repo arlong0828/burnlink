@@ -44,7 +44,10 @@ test('uploads, then manages and deletes on the same page', async ({ page }) => {
   for (const cookie of cookies) expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
 
   await page.reload()
-  await page.getByRole('button', { name: /^photo\.png/ }).click()
+  const entry = page.getByRole('button', { name: /^photo\.png/ })
+  await expect.poll(() => entry.locator('img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
+  await entry.click()
+  await expect(page.getByAltText('上傳內容的縮圖')).toBeVisible()
   await page.getByRole('button', { name: '修改' }).click()
   await page.getByLabel('允許對方下載').check()
   // The access to manage has run out meanwhile and is renewed without asking.

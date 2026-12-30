@@ -5,7 +5,9 @@ import { accept, checkFile, expiryOptions } from './files'
 import { errorMessage, formatBytes, formatTime, statusText } from './messages'
 import LinkFields from './LinkFields.vue'
 import LinkList from './LinkList.vue'
-import { addRecent, clearRecent, dropRecent, loadRecent, type Recent } from './recent'
+import { addRecent, clearRecent, dropRecent, loadRecent, setThumbnail, type Recent } from './recent'
+import ThumbImage from './ThumbImage.vue'
+import { thumbnail } from './thumbnail'
 import TurnstileCheck from './TurnstileCheck.vue'
 import VisitList from './VisitList.vue'
 
@@ -46,7 +48,7 @@ const expiries = computed(() => expiryOptions(session.value?.max_retention_secon
 const ready = computed(() => file.value && invite.value && challenge.value && accepted.value)
 const refused = computed(() => status.value === 'rejected' || status.value === 'cancelled')
 const remembered = computed(() =>
-  recent.value.some((entry) => entry.management_credential === upload.value?.management_credential))
+  recent.value.find((entry) => entry.management_credential === upload.value?.management_credential))
 const uncopied = computed(() => phase.value === 'done' && !refused.value && !copied.value && !remembered.value)
 
 async function start() {
@@ -98,6 +100,7 @@ async function submit() {
       upload_id: started.upload_id, management_credential: started.management_credential,
     })
     preview.value = URL.createObjectURL(source)
+    void remember(source, started.management_credential)
     linkSettings = settings
     linkKey = crypto.randomUUID()
     phase.value = 'done'
@@ -158,6 +161,11 @@ async function managing<T>(action: () => Promise<T>): Promise<T> {
     return action()
   }
 }
+async function remember(source: File, credential: string) {
+  const image = await thumbnail(source)
+  if (image) recent.value = setThumbnail(credential, image)
+}
+
 function display(current: api.Media) {
   media.value = current
   const names: Record<string, api.UploadState> = { pending: 'awaiting_upload', review: 'in_review' }
@@ -291,6 +299,7 @@ onBeforeUnmount(() => {
       <video v-if="file?.type.startsWith('video/')" :src="preview" controls playsinline aria-label="上傳的影片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain"></video>
       <img v-else :src="preview" alt="上傳的圖片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
       </template>
+      <ThumbImage v-else-if="remembered?.thumbnail" :data="remembered.thumbnail" alt="上傳內容的縮圖" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
       <LinkList v-if="media" :media="media" :busy="busy" :run="run" @changed="reload" @copied="onCopy" />
       <p v-else-if="linking" class="mt-3">正在建立連結</p>
       <button v-else type="button" class="button mt-6 w-full" @click="makeLink">重新建立連結</button>
@@ -309,7 +318,10 @@ onBeforeUnmount(() => {
         <p class="mt-2 text-sm text-muted">{{ remembered ? '之後可從「最近上傳」回來' : '離開此頁後，就無法再修改或刪除' }}</p>
       </div>
     </template>
-    <VisitList v-else :visits="visits" />
+    <template v-else>
+      <ThumbImage v-if="remembered?.thumbnail" :data="remembered.thumbnail" alt="上傳內容的縮圖" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
+      <VisitList :visits="visits" />
+    </template>
     <button type="button" class="button-quiet mt-8" :disabled="linking" @click="again">再傳一個</button>
   </section>
 
@@ -360,8 +372,10 @@ onBeforeUnmount(() => {
     </div>
     <ul class="border-t border-line">
       <li v-for="entry in recent" :key="entry.management_credential" class="border-b border-line">
-        <button type="button" class="flex min-h-13 w-full cursor-pointer items-center justify-between gap-4 text-left hover:underline" :disabled="busy" @click="reopen(entry)">
-          <span class="truncate">{{ entry.name }}</span>
+        <button type="button" class="flex min-h-18 w-full cursor-pointer items-center gap-4 py-2 text-left hover:underline" :disabled="busy" @click="reopen(entry)">
+          <ThumbImage v-if="entry.thumbnail" :key="entry.thumbnail.length" :data="entry.thumbnail" alt="" class="size-14 shrink-0 bg-soft object-cover" />
+          <span v-else class="size-14 shrink-0 bg-soft"></span>
+          <span class="flex-1 truncate">{{ entry.name }}</span>
           <span class="shrink-0 text-sm text-muted">{{ formatTime(entry.uploaded_at) }}</span>
         </button>
       </li>
