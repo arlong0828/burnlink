@@ -55,6 +55,7 @@ npm run dev                      # http://localhost:8787，只能用 localhost
    "workers_dev": false,
    "routes": [{ "pattern": "burn.example.com", "custom_domain": true }]
    ```
+   分享連結一律使用 `SHARE_SUBDOMAIN` 設定的子網域（預設 `b`，例如 `b.example.com`）。這個子網域也要加到 Worker 與 Turnstile；不需要時設為空字串。
 4. 部署並設定機密。設定完成前無法上傳。
 
    ```sh

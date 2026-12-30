@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { checkPassword, checkUpload, network, selectRange, viewLimit } from '../src/rules'
+import { checkPassword, checkUpload, network, selectRange, viewLimit, shareOrigin } from '../src/rules'
 
 it('accepts only matching types within the limits', () => {
   const check = (filename: string, mime: string, bytes: number, seconds = 60) =>
@@ -46,4 +46,13 @@ it('groups addresses by network', () => {
   expect(network('::ffff:192.0.2.1')).toBe('192.0.2.1')
   expect(network('2001:db8::1')).toBe(network('2001:0db8:0:0:ffff::2'))
   expect(network('2001:db8::1')).not.toBe(network('2001:db8:0:1::1'))
+})
+
+it('points links to the short subdomain', () => {
+  expect(shareOrigin('https://long-name.example.com/api', 'b')).toBe('https://b.example.com')
+  expect(shareOrigin('https://b.example.com/api', 'b')).toBe('https://b.example.com')
+  expect(shareOrigin('https://long-name.example.com/api', '')).toBe('https://long-name.example.com')
+  for (const own of ['http://localhost:8787', 'http://127.0.0.1:8787', 'https://name.account.workers.dev']) {
+    expect(shareOrigin(`${own}/api`, 'b')).toBe(own)
+  }
 })

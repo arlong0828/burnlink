@@ -83,3 +83,11 @@ export function network(address: string): string {
   return [...left, ...Array<string>(zeros).fill('0'), ...right].slice(0, 4)
     .map((group) => group.replace(/^0+(?=.)/, '')).join(':')
 }
+
+/** Where links point to. Local and workers.dev addresses have no other subdomain to offer. */
+export function shareOrigin(url: string, subdomain: string): string {
+  const { origin, protocol, hostname } = new URL(url)
+  const labels = hostname.split('.')
+  if (!subdomain || labels.length < 3 || hostname.endsWith('.workers.dev') || /^[\d.]+$/.test(hostname)) return origin
+  return `${protocol}//${[subdomain, ...labels.slice(1)].join('.')}`
+}

@@ -6,7 +6,7 @@ import {
   type Reply,
 } from './http'
 import { cleanImage, cleanVideo, InvalidMedia, isWebm } from './media'
-import { checkPassword, checkUpload, network, selectRange, validKey, viewLimit } from './rules'
+import { checkPassword, checkUpload, network, selectRange, shareOrigin, validKey, viewLimit } from './rules'
 import { SCHEMA } from './schema'
 
 const SECOND = 1000
@@ -423,7 +423,7 @@ export class Vault extends DurableObject<Env> {
   }
   private linkView(request: Request, link: Row) {
     return {
-      link_id: link.id, share_url: `${new URL(request.url).origin}/${String(link.code).length === 6 ? '' : 's/'}${link.code}`, status: this.linkStatus(link),
+      link_id: link.id, share_url: `${shareOrigin(request.url, this.env.SHARE_SUBDOMAIN)}/${String(link.code).length === 6 ? '' : 's/'}${link.code}`, status: this.linkStatus(link),
       has_password: link.password_hash !== null, expires_at: iso(link.expires_at), max_views: link.max_views,
       view_count: link.view_count, burn_after_seconds: link.burn_after, download_assistance: link.download === 1,
       version: link.version,

@@ -6,6 +6,7 @@ export interface Env {
   UPLOAD_INVITE?: string
   TOKEN_KEY?: string
   TURNSTILE_SECRET?: string
+  SHARE_SUBDOMAIN: string
   TURNSTILE_SITE_KEY: string
   // Numbers arrive as text when they are overridden in .dev.vars.
   IMAGE_MAX_BYTES: number | string

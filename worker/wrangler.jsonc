@@ -17,6 +17,8 @@
   // Secrets: UPLOAD_INVITE, TOKEN_KEY, TURNSTILE_SECRET. See README.md.
   "vars": {
     // Public. Local development replaces it with a testing key in .dev.vars.
+    // Links use this subdomain, whichever address the upload came from. Empty: the same address.
+    "SHARE_SUBDOMAIN": "b",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAHJDfoSbMl81ajdb",
     "IMAGE_MAX_BYTES": 20000000,
     // Cloudflare refuses request bodies above 100 MB on the Free and Pro plans.
