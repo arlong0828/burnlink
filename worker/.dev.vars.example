@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development. For production use `wrangler secret put`.
+UPLOAD_INVITE=change-me
+# At least 32 random characters. Changing it ends every session and management credential.
+TOKEN_KEY=
+# Cloudflare's public always-pass testing secret, accepted on localhost only.
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA

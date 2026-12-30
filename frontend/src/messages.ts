@@ -37,7 +37,7 @@ export function errorMessage(error: unknown): string {
 export const statusText: Record<string, string> = {
   awaiting_upload: '等待上傳',
   pending: '等待上傳',
-  processing: '等待安全檢查',
+  processing: '正在檢查檔案',
   in_review: '人工審查中',
   review: '人工審查中',
   ready: '可以分享',

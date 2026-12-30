@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { compose, owner, visitor } from './helpers.js'
 
@@ -6,7 +7,9 @@ test.use({ channel: 'chrome' })
 test.describe.configure({ timeout: 120_000 })
 
 test('a video is transcoded, plays, seeks and stops when its link is disabled', async ({ page, browser }) => {
-  const buffer = compose(['exec', '-T', 'worker', 'ffmpeg', '-v', 'error',
+  // The Cloudflare version has no FFmpeg, so its test brings a finished clip.
+  const clip = process.env.E2E_VIDEO
+  const buffer = clip ? readFileSync(clip) : compose(['exec', '-T', 'worker', 'ffmpeg', '-v', 'error',
     '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine', '-t', '20',
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
   const path = await owner(page, { name: 'clip.mp4', mimeType: 'video/mp4', buffer }, '不限次數')

@@ -166,8 +166,9 @@ export interface View {
   burn_at: string | null
   kind: 'image' | 'video'
   mime: string
-  width: number
-  height: number
+  /** The Cloudflare version does not know the size of videos. */
+  width: number | null
+  height: number | null
   download_assistance: boolean
 }
 

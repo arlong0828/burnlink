@@ -1,0 +1,21 @@
+{
+  "name": "burnlink-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix ../frontend run build:worker && node -e \"fs.copyFileSync('_headers', 'dist/_headers')\"",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261227.1",
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

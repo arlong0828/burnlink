@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "burnlink",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault"] }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "burnlink-media" }],
+  // Request addresses contain share codes, so invocation logs stay off.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Secrets: UPLOAD_INVITE, TOKEN_KEY, TURNSTILE_SECRET. See README.md.
+  "vars": {
+    // Cloudflare's public testing key. The service refuses it anywhere but on localhost.
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    "IMAGE_MAX_BYTES": 20000000,
+    // Cloudflare refuses request bodies above 100 MB on the Free and Pro plans.
+    "VIDEO_MAX_BYTES": 95000000,
+    "MAX_RETENTION_SECONDS": 604800,
+    "STORAGE_LIMIT_BYTES": 5000000000,
+    "DAILY_UPLOAD_LIMIT": 10,
+    "UPLOADS_PER_MINUTE": 5,
+    "SHARE_REQUESTS_PER_MINUTE": 60,
+    "CREDENTIAL_ATTEMPTS_PER_MINUTE": 10
+  }
+}

@@ -25,7 +25,7 @@ test('uploads, then manages and deletes with the credential', async ({ page }) =
   await fill(page)
   await page.getByRole('button', { name: '上傳檔案' }).click()
   await expect(page.getByRole('heading', { name: '分享連結' })).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('等待安全檢查')).toBeVisible()
+  await expect(page.getByText('正在檢查檔案')).toBeVisible()
   const credential = (await page.getByTestId('credential').textContent()) ?? ''
   expect(credential).toMatch(/^[\w-]{43}$/)
   await expect(page.getByTestId('share-url')).toHaveText(/\/s\/[\w-]{22}$/)

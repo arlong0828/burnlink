@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
+    "build:worker": "vue-tsc -b && vite build --mode worker --outDir ../worker/dist --emptyOutDir",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test"

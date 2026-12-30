@@ -212,8 +212,8 @@ onBeforeUnmount(() => {
     <div class="relative mt-3 min-h-40 overflow-hidden rounded-xl bg-ink select-none" data-testid="stage" @contextmenu.prevent @dragstart.prevent>
       <p v-if="loading && view.kind === 'image'" class="absolute inset-0 grid place-content-center text-white">載入中</p>
       <div :class="{ invisible: hidden }">
-        <img v-if="view.kind === 'image'" :key="attempt" :src="src" :width="view.width" :height="view.height" alt="分享的圖片" draggable="false" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @load="loading = false" @error="broken" />
-        <video v-else ref="video" :key="attempt" :src="src" :width="view.width" :height="view.height" preload="none" controls playsinline disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @error="broken"></video>
+        <img v-if="view.kind === 'image'" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" alt="分享的圖片" draggable="false" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @load="loading = false" @error="broken" />
+        <video v-else ref="video" :key="attempt" :src="src" :width="view.width ?? undefined" :height="view.height ?? undefined" preload="none" controls playsinline disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback" class="mx-auto h-auto max-h-[75svh] w-auto max-w-full" @error="broken"></video>
         <p aria-hidden="true" data-testid="watermark" class="pointer-events-none absolute text-sm text-white/70 [text-shadow:0_0_3px_black]" :style="{ left: `${mark.x}%`, top: `${mark.y}%` }">
           SecureLink {{ view.viewer_alias }} {{ serverTime }}
         </p>
