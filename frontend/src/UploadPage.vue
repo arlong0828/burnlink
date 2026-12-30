@@ -18,6 +18,8 @@ const progress = ref(0)
 // Component state only: the credential must never reach storage, the URL or a log.
 const upload = ref<api.StartedUpload>()
 const status = ref<api.UploadState>('awaiting_upload')
+// The local file, so that looking at it neither loads anything nor spends a view.
+const preview = ref('')
 const copied = ref<'' | 'link' | 'credential'>('')
 const link = ref<api.ShareLink>()
 const linking = ref(false)
@@ -80,6 +82,7 @@ async function submit() {
     await api.putFile(started, source, abort.signal, (ratio) => { progress.value = ratio })
     status.value = (await api.completeUpload(started.upload_id)).status
     upload.value = started
+    preview.value = URL.createObjectURL(source)
     linkSettings = settings
     linkKey = crypto.randomUUID()
     phase.value = 'done'
@@ -145,8 +148,13 @@ async function copy(what: 'link' | 'credential', text: string) {
 function warn(event: BeforeUnloadEvent) {
   if (uncopied.value || phase.value === 'sending') event.preventDefault()
 }
+function dropPreview() {
+  URL.revokeObjectURL(preview.value)
+  preview.value = ''
+}
 function again() {
   clearTimeout(timer)
+  dropPreview()
   upload.value = undefined
   file.value = undefined
   challenge.value = ''
@@ -163,6 +171,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', warn)
   clearTimeout(timer)
+  dropPreview()
   abort?.abort()
 })
 </script>
@@ -177,6 +186,8 @@ onBeforeUnmount(() => {
   <section v-else-if="phase === 'done' && upload" aria-label="上傳結果">
     <p role="status" class="text-muted">{{ statusText[status] }}</p>
     <template v-if="!refused">
+      <video v-if="file?.type.startsWith('video/')" :src="preview" controls playsinline aria-label="上傳的影片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain"></video>
+      <img v-else :src="preview" alt="上傳的圖片" class="mt-3 max-h-[45svh] w-full bg-soft object-contain" />
       <template v-if="link">
         <code data-testid="share-url" class="mt-3 block font-sans text-2xl font-semibold break-all select-all">{{ link.share_url.replace(/^https?:\/\//, '') }}</code>
         <button type="button" class="button mt-6 w-full" @click="copy('link', link.share_url)">{{ copied === 'link' ? '已複製' : '複製連結' }}</button>
